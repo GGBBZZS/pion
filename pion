@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PION_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/common.sh
+source "$PION_ROOT/scripts/common.sh"
+
+usage() {
+    cat <<'EOF'
+Usage: pion [options] <program.exe> [arguments...]
+
+Options:
+  --prefix PATH      Wine prefix. Defaults to PION_PREFIX or
+                     ~/Library/Application Support/pion/prefix
+  --graphics MODE    wined3d, dxvk-sarek or dxmt. Overrides the environment.
+  --wine PATH        Wine binary to use.
+  --status           Show the current setup and exit.
+  -h, --help         Show this help.
+
+Environment:
+  WineD3D_ON=1       Use Wine's builtin Direct3D.
+  DXVK_SK_ON=1       Use the staged DXVK-Sarek DLLs.
+  DXMT_ON=1          Use the staged DXMT Metal DLLs (needs Metal 3).
+  PION_GRAPHICS      Same as --graphics.
+  PION_PREFIX        Same as --prefix.
+  WINE_BIN           Same as --wine.
+
+Examples:
+  WineD3D_ON=1 ./pion game.exe
+  DXVK_SK_ON=1 ./pion game.exe
+  DXMT_ON=1 ./pion game.exe
+  ./pion --status
+EOF
+}
+
+print_status() {
+    local prefix="$1"
+    local arch wine version
+
+    arch="$(host_arch)"
+    printf 'host arch:     %s\n' "$arch"
+    printf 'prefix:        %s\n' "$prefix"
+
+    if [ -f "$prefix/.pion/graphics-mode" ]; then
+        printf 'graphics:      %s\n' "$(cat "$prefix/.pion/graphics-mode")"
+    else
+        printf 'graphics:      not configured yet\n'
+    fi
+
+    version="$(cat "$PION_ROOT/runtime/$arch/dxvk-sarek/VERSION" 2>/dev/null || printf 'missing')"
+    printf 'dxvk-sarek:    %s\n' "$version"
+    version="$(cat "$PION_ROOT/runtime/$arch/dxmt/VERSION" 2>/dev/null || printf 'missing')"
+    printf 'dxmt:          %s\n' "$version"
+    version="$(cat "$PION_ROOT/runtime/common/moltenvk/VERSION" 2>/dev/null || printf 'missing')"
+    printf 'moltenvk:      %s\n' "$version"
+
+    if wine="$(wine_binary)"; then
+        printf 'wine:          %s\n' "$wine"
+    else
+        printf 'wine:          not built yet\n'
+    fi
+
+    if [ -f "$PION_ROOT/vendor/wine/VERSION" ]; then
+        printf 'wine source:   %s\n' "$(cat "$PION_ROOT/vendor/wine/VERSION")"
+    else
+        printf 'wine source:   missing\n'
+    fi
+}
+
+prefix="${PION_PREFIX:-$(default_prefix)}"
+graphics=""
+wine_override=""
+program=()
+show_status=0
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --prefix)
+            [ $# -ge 2 ] || die "--prefix needs a value"
+            prefix="$2"
+            shift 2
+            ;;
+        --graphics)
+            [ $# -ge 2 ] || die "--graphics needs a value"
+            graphics="$2"
+            shift 2
+            ;;
+        --wine)
+            [ $# -ge 2 ] || die "--wine needs a value"
+            wine_override="$2"
+            shift 2
+            ;;
+        --status)
+            show_status=1
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        --)
+            shift
+            program=("$@")
+            break
+            ;;
+        -*)
+            die "unknown option: $1"
+            ;;
+        *)
+            program=("$@")
+            break
+            ;;
+    esac
+done
+
+if [ "$show_status" = "1" ]; then
+    print_status "$prefix"
+    exit 0
+fi
+
+if [ ${#program[@]} -eq 0 ]; then
+    usage >&2
+    exit 1
+fi
+
+if [ -n "$graphics" ]; then
+    mode="$graphics"
+else
+    mode="$(graphics_mode_from_env)"
+fi
+
+case "$mode" in
+    wined3d|dxvk-sarek|dxmt) ;;
+    *) die "graphics mode must be wined3d, dxvk-sarek or dxmt, got: $mode" ;;
+esac
+
+if [ -n "$wine_override" ]; then
+    [ -x "$wine_override" ] || die "Wine binary is not executable: $wine_override"
+    wine="$wine_override"
+else
+    wine="$(wine_binary)" || die "Wine is not built yet. Run ./configure.sh and make build-wine."
+fi
+
+# Keep wine_root() pointed at the same tree as the binary we are about to run.
+export WINE_BIN="$wine"
+
+export WINEPREFIX="$prefix"
+setup_vulkan_env
+
+if ! prefix_is_ready "$prefix"; then
+    log "creating Wine prefix at $prefix"
+    mkdir -p "$prefix"
+    "$wine" wineboot -u
+fi
+
+ensure_vulkan_registered "$wine" "$prefix"
+apply_graphics_mode "$mode" "$prefix"
+log "graphics mode: $mode"
+
+if [ -n "${GRAPHICS_DLL_OVERRIDES:-}" ]; then
+    if [ -n "${WINEDLLOVERRIDES:-}" ]; then
+        export WINEDLLOVERRIDES="$GRAPHICS_DLL_OVERRIDES;${WINEDLLOVERRIDES}"
+    else
+        export WINEDLLOVERRIDES="$GRAPHICS_DLL_OVERRIDES"
+    fi
+fi
+
+export DXVK_STATE_CACHE_PATH="$prefix/.pion/dxvk-cache"
+mkdir -p "$DXVK_STATE_CACHE_PATH"
+
+exec "$wine" "${program[@]}"
