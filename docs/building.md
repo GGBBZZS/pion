@@ -51,9 +51,13 @@ Override it with `WINE_ARCHS` when you know what you are doing.
 WINE_ARCHS=i386,x86_64,aarch64 make build-wine
 ```
 
-Build the two PE architectures with the cross compilers from MacPorts. Building 32-bit PE code on Apple silicon needs the right cross compiler setup and is not wired up yet. The x86_64 path is the one that matches this machine.
+On x86_64 the pair `i386,x86_64` is what enables the new WoW64 mode. The Unix side stays 64-bit and the 32-bit Windows programs run as i386 PE modules inside it. macOS has no 32-bit Unix processes, so this is the only way to run them here. The build needs a compiler that can target i686 Windows PE. Wine finds `i686-w64-mingw32-gcc` from MacPorts or Homebrew and falls back to clang. On arm64 the default is `aarch64` only; x86 32-bit programs there need an x86_64 Wine under Rosetta.
 
-Vulkan is the part that fails quietly. `configure` needs the Khronos loader and the MoltenVK headers, or it builds Wine without Vulkan, which leaves DXVK and D3D12 with nothing to talk to. `scripts/build-wine.sh` asks `vulkan_loader_dir()` for the loader, which prefers `runtime/common/lib/<arch>`, then any host prefix, adds that directory to `LDFLAGS` and passes `--with-vulkan`. Set `VULKAN_LOADER_DIR` or `VULKAN_LIB_DIR` to override it. After configure, `dist/wine-build/include/config.h` should define `SONAME_LIBVULKAN`. If it does not, stop and fix the loader path before waiting through the full build.
+A WoW64 prefix is always win64. Do not create the prefix with `WINEARCH=win32`, because Wine rejects that on macOS. `./pion --status` prints `wow64: 32-bit PE available` when the build has the i386 modules.
+
+Building 32-bit PE code on Apple silicon needs a matching cross compiler setup and is not wired up yet. The x86_64 path is the one that matches this machine.
+
+Vulkan is the part that fails quietly. `configure` needs the Khronos loader and the MoltenVK headers, or it builds Wine without Vulkan, which leaves DXVK and D3D12 with nothing to talk to. `scripts/build-wine.sh` asks `vulkan_loader_dir()` for the loader, which prefers `runtime/common/lib/<arch>`, then any host prefix, adds that directory to `LDFLAGS` and passes `--with-vulkan`. The staged directory keeps `libvulkan.dylib` as a link to the versioned library so `-lvulkan` resolves. Set `VULKAN_LOADER_DIR` or `VULKAN_LIB_DIR` to override it. After configure, `dist/wine-build/include/config.h` should define `SONAME_LIBVULKAN`. If it does not, stop and fix the loader path before waiting through the full build.
 
 ## Apple Silicon
 

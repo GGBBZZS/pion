@@ -1,11 +1,12 @@
 SHELL := /bin/bash
 ROOT := $(CURDIR)
 
-.PHONY: help fetch fetch-wine fetch-dxvk-sarek fetch-dxmt fetch-moltenvk stage-deps patches build-wine status check test-wined3d test-dxvk test-dxmt clean distclean
+.PHONY: help fetch fetch-tests fetch-wine fetch-dxvk-sarek fetch-dxmt fetch-moltenvk stage-deps patches build-wine status check test-wined3d test-dxvk test-dxmt test-wow64 clean distclean
 
 help:
 	@printf 'Píon\n\n'
 	@printf '  make fetch             download Wine, DXVK-Sarek, DXMT and MoltenVK\n'
+	@printf '  make fetch-tests       download the 32-bit and 64-bit AIO test binaries\n'
 	@printf '  make fetch-wine        download Wine source only\n'
 	@printf '  make fetch-dxvk-sarek  download DXVK-Sarek DLLs and source\n'
 	@printf '  make fetch-dxmt        download DXMT DLLs and winemetal\n'
@@ -18,10 +19,14 @@ help:
 	@printf '  make test-wined3d      run the short AIO test set with WineD3D\n'
 	@printf '  make test-dxvk         run the short AIO test set with DXVK-Sarek\n'
 	@printf '  make test-dxmt         run the short AIO test set with DXMT\n'
+	@printf '  make test-wow64        run the 32-bit AIO test through WoW64\n'
 	@printf '  make clean             remove the Wine build directory\n'
 	@printf '  make distclean         remove build output in dist\n'
 
 fetch: fetch-wine fetch-dxvk-sarek fetch-dxmt fetch-moltenvk
+
+fetch-tests:
+	@scripts/fetch-tests.sh
 
 fetch-wine:
 	@scripts/fetch-wine.sh
@@ -58,6 +63,13 @@ test-dxvk:
 
 test-dxmt:
 	@scripts/run-graphics-tests.sh dxmt
+
+test-wow64:
+	@scripts/fetch-tests.sh
+	@AIO_EXE="$(ROOT)/tests/AIO-Graphics-Test-32bit.exe" \
+		BENCH_SECONDS="$${BENCH_SECONDS:-5}" \
+		AUTOCLOSE_SECONDS="$${AUTOCLOSE_SECONDS:-3}" \
+		scripts/run-graphics-tests.sh wined3d vk dx9
 
 clean:
 	rm -rf dist/wine-build

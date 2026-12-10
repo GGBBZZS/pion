@@ -187,6 +187,36 @@ prefix_is_ready() {
     [ -f "$1/system.reg" ]
 }
 
+# The new WoW64 mode needs a win64 prefix. macOS no longer runs 32-bit Unix
+# processes, so a win32 prefix cannot work here. Drop an inherited WINEARCH
+# and refuse an existing 32-bit prefix with a clear message.
+wow64_prefix_check() {
+    local prefix="$1"
+    if [ "${WINEARCH:-}" = "win32" ]; then
+        warn "WINEARCH=win32 is not supported on macOS, using a win64 prefix"
+        unset WINEARCH
+    fi
+    if [ -f "$prefix/system.reg" ] && grep -q '^#arch=win32' "$prefix/system.reg"; then
+        die "prefix is 32-bit: $prefix. WoW64 needs a win64 prefix; move it aside and run again."
+    fi
+}
+
+# True when the built Wine carries the 32-bit PE modules that WoW64 loads.
+# The Unix side stays 64-bit, which is the only model macOS still supports.
+wow64_supported() {
+    local root
+    root="$(wine_root)" || return 1
+    [ -f "$root/lib/wine/i386-windows/ntdll.dll" ]
+}
+
+# True for a 32-bit Windows PE file. PE32+ is the 64-bit format.
+is_32bit_pe() {
+    case "$(file -b "$1" 2>/dev/null || true)" in
+        "PE32 executable"*) return 0 ;;
+    esac
+    return 1
+}
+
 # Wine registers its Vulkan ICD through regsvr32. wineboot usually does it,
 # but a marker keeps the call out of the hot path and survives old prefixes.
 ensure_vulkan_registered() {

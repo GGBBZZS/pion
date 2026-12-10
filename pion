@@ -59,13 +59,18 @@ print_status() {
     if [ -f "$libs/libvulkan.1.dylib" ]; then
         printf 'runtime libs:  %s, %s file(s)\n' \
             "$(host_arch)" \
-            "$(find "$libs" -maxdepth 1 -name '*.dylib' | wc -l | tr -d ' ')"
+            "$(find "$libs" -maxdepth 1 -type f -name '*.dylib' | wc -l | tr -d ' ')"
     else
         printf 'runtime libs:  missing for %s, run make stage-deps\n' "$(host_arch)"
     fi
 
     if wine="$(wine_binary)"; then
         printf 'wine:          %s\n' "$wine"
+        if wow64_supported; then
+            printf 'wow64:         32-bit PE available\n'
+        else
+            printf 'wow64:         no 32-bit PE, rebuild Wine with i386 support\n'
+        fi
     else
         printf 'wine:          not built yet\n'
     fi
@@ -151,11 +156,21 @@ else
     wine="$(wine_binary)" || die "Wine is not built yet. Run ./configure.sh and make build-wine."
 fi
 
+if [ -f "${program[0]}" ] && is_32bit_pe "${program[0]}"; then
+    if ! wow64_supported; then
+        die "32-bit program needs a Wine build with WoW64. Rebuild with --enable-archs=i386,x86_64."
+    fi
+    if [ "$mode" = "dxmt" ]; then
+        warn "DXMT is 64-bit only, so this 32-bit program will use the builtin modules"
+    fi
+fi
+
 # Keep wine_root() pointed at the same tree as the binary we are about to run.
 export WINE_BIN="$wine"
 
 export WINEPREFIX="$prefix"
 setup_vulkan_env
+wow64_prefix_check "$prefix"
 
 if ! prefix_is_ready "$prefix"; then
     log "creating Wine prefix at $prefix"

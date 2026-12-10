@@ -159,6 +159,12 @@ while IFS= read -r file; do
     rewrite_links "$file"
 done < <(find "$DEST" -maxdepth 1 -type f -name '*.dylib')
 
+# Wine's configure checks for -lvulkan, so keep the unversioned name next to
+# the versioned library. The runtime still opens the versioned soname.
+if [ -f "$DEST/libvulkan.1.dylib" ] && [ ! -e "$DEST/libvulkan.dylib" ]; then
+    ln -s libvulkan.1.dylib "$DEST/libvulkan.dylib"
+fi
+
 macho_current_version() {
     otool -L "$1" 2>/dev/null | sed -n '2p' | sed -n 's/.*current version \([^)]*\).*/\1/p'
 }
@@ -172,5 +178,5 @@ if [ -f "$DEST/libfreetype.6.dylib" ]; then
 fi
 
 log "runtime libraries staged for $ARCH in $DEST"
-printf '  %s file(s), %s\n' "$(find "$DEST" -maxdepth 1 -name '*.dylib' | wc -l | tr -d ' ')" "$(du -sh "$DEST" | cut -f1)"
+printf '  %s file(s), %s\n' "$(find "$DEST" -maxdepth 1 -type f -name '*.dylib' | wc -l | tr -d ' ')" "$(du -sh "$DEST" | cut -f1)"
 printf 'The launcher now prefers this directory before any host prefix.\n'

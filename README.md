@@ -17,6 +17,7 @@ The name comes from the pion, the particle that César Lattes helped discover. I
 | **Direct3D 10 & 11** (WineD3D) | Unsupported | macOS stops at OpenGL 4.1, whereas WineD3D requires 4.3+ |
 | **Direct3D 10 & 11** (DXMT) | Untested | Staged for `x86_64` and `arm64`, but requires Metal 3 hardware |
 | **Direct3D 12** | Failing | MoltenVK's Metal shader compiler rejects the compute pipeline on Intel UHD 770 |
+| **32-bit programs (WoW64)** | Working | i386 PE modules run inside the 64-bit process; WineD3D and DXVK-Sarek |
 
 ## What is staged
 
@@ -41,6 +42,10 @@ The built runtime does not need MacPorts or Homebrew. `make stage-deps` copies t
 The bundled libraries come in two sets. `x86_64` serves Intel Macs and x86_64 Wine under Rosetta. `arm64` serves a native arm64 Wine build on Apple Silicon. Both contain the Khronos loader and FreeType.
 
 A native arm64 Wine runs arm64 Windows programs with WineD3D or DXMT. It cannot run x86 or x86_64 Windows programs, because Wine has no CPU translation layer. Those games need an x86_64 Wine build running under Rosetta, which uses the `x86_64` runtime set. DXVK-Sarek 1.14.1 has no arm64 PE DLLs, so the arm64 path relies on WineD3D and DXMT.
+
+## 32-bit programs
+
+Píon builds Wine with the new WoW64 mode, where a 64-bit process runs i386 PE modules. The build compiles both PE architectures with `--enable-archs=i386,x86_64`, and a win64 prefix accepts 32-bit and 64-bit programs. `WINEARCH=win32` is not supported on macOS, and 16-bit programs do not run. `make test-wow64` downloads the 32-bit AIO test and runs it through the same harness.
 
 ## Quick start
 
@@ -92,6 +97,7 @@ make test-dxmt
 **AIO Graphics Test Summary (Intel i7-12700 / UHD 770, Metal 2):**
 * **Working:** Vulkan (~505 FPS), OpenGL (~3000 FPS), WineD3D D3D7/D3D9, and DXVK-Sarek D3D9/D3D10/D3D11 (~240–256 FPS).
 * **Failing / Untested:** 64-bit D3D8, D3D12 (Metal shader compiler compute pipeline rejection), WineD3D D3D10+ (macOS OpenGL 4.1 limit), and DXMT (requires Metal 3).
+* **32-bit (WoW64):** WineD3D Vulkan ~414 FPS and D3D9 ~1453 FPS; DXVK-Sarek D3D9 ~226, D3D10 ~259 and D3D11 ~282 FPS.
 
 ## Tested Games
 

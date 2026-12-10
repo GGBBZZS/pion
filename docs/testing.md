@@ -46,6 +46,16 @@ WINEDEBUG=+vulkan scripts/run-graphics-tests.sh wined3d vk
 
 `TEST_TIMEOUT` defaults to 90 seconds per API. A backend that hangs is killed and shows a non-zero exit code in the summary.
 
+## 32-bit and WoW64
+
+`make test-wow64` downloads both AIO binaries and runs the 32-bit one through the same harness on WineD3D with `vk` and `dx9`. To try another renderer, point `AIO_EXE` at the 32-bit binary:
+
+```sh
+AIO_EXE=tests/AIO-Graphics-Test-32bit.exe scripts/run-graphics-tests.sh dxvk-sarek dx9 dx11
+```
+
+The harness prints the bitness it detected from the executable. A 32-bit run needs a Wine build with WoW64; `./pion --status` shows `wow64: 32-bit PE available` when the i386 modules are present. WineD3D and DXVK-Sarek have 32-bit modules. DXMT is 64-bit only, so 32-bit D3D10 and D3D11 stay on WineD3D or DXVK-Sarek.
+
 ## Reading the results
 
 Start with the `exit` column. Zero means the process ended cleanly. Then check the report for the average FPS. A backend with no report probably failed before the first present, so read `run.log` next.
@@ -74,3 +84,16 @@ Three failures are platform limits rather than setup mistakes. WineD3D cannot cr
 DXMT has no numbers in this table because the test machine has no Metal 3 GPU. `make test-dxmt` runs D3D10 and D3D11 and is ready for the first machine that supports it.
 
 If `vk` fails while `dx11` works under DXVK, the problem is in the loader path, not in the renderer. If `vk` works and `dx11` fails, read the DXVK log first.
+
+## 32-bit results
+
+The 32-bit binary goes through WoW64, so it exercises a different loader path: i386 PE modules inside the 64-bit process. Three second runs on the same machine give these averages.
+
+| API | WineD3D | DXVK-Sarek |
+| --- | ---: | ---: |
+| Vulkan | 414 | not run |
+| Direct3D 9 | 1453 | 226 |
+| Direct3D 10 | fails | 259 |
+| Direct3D 11 | fails | 282 |
+
+The pattern matches 64-bit. WineD3D is faster on a trivial D3D9 scene because macOS OpenGL draws it directly, and DXVK pays the Vulkan and Metal cost. WineD3D still cannot create D3D10 or D3D11 devices. DXMT is 64-bit only, so 32-bit D3D10 and D3D11 rely on DXVK-Sarek or WineD3D.

@@ -70,8 +70,17 @@ fi
 
 exe="${AIO_EXE:-$PION_ROOT/tests/AIO-Graphics-Test-64bit.exe}"
 [ -f "$exe" ] || die "test executable not found: $exe"
+exe_name="$(basename "$exe")"
+bits=32
+case "$(file "$exe" 2>/dev/null || true)" in
+    *PE32+*) bits=64 ;;
+esac
 
 wine="$(wine_binary)" || die "Wine is not built yet. Run make build-wine first."
+
+if [ "$bits" = 32 ] && ! wow64_supported; then
+    die "32-bit test needs WoW64 support. Rebuild Wine with --enable-archs=i386,x86_64."
+fi
 
 prefix="${PION_PREFIX:-$HOME/Library/Application Support/pion/test-prefix}"
 results="${PION_TEST_RESULTS:-$HOME/Library/Caches/pion-tests}"
@@ -81,6 +90,7 @@ timeout_seconds="${TEST_TIMEOUT:-90}"
 
 export WINEPREFIX="$prefix"
 setup_vulkan_env
+wow64_prefix_check "$prefix"
 
 if ! prefix_is_ready "$prefix"; then
     log "creating test prefix at $prefix"
@@ -102,6 +112,7 @@ export MVK_CONFIG_LOG_LEVEL="${MVK_CONFIG_LOG_LEVEL:-1}"
 
 log "mode: $mode"
 log "prefix: $prefix"
+log "binary: $exe_name ($bits-bit)"
 log "results: $results"
 
 printf '\n%-8s %-6s %s\n' "api" "exit" "result"
@@ -111,7 +122,7 @@ for api in "${apis[@]}"; do
     dir="$results/$mode/$api"
     rm -rf "$dir"
     mkdir -p "$dir"
-    cp "$exe" "$dir/AIO-Graphics-Test-64bit.exe"
+    cp "$exe" "$dir/$exe_name"
     export DXVK_LOG_PATH="$dir"
     export DXMT_LOG_PATH="$dir"
 
@@ -122,7 +133,7 @@ for api in "${apis[@]}"; do
         if [ ${#extra[@]} -gt 0 ]; then
             args+=("${extra[@]}")
         fi
-        run_with_timeout "$timeout_seconds" "$wine" "AIO-Graphics-Test-64bit.exe" \
+        run_with_timeout "$timeout_seconds" "$wine" "$exe_name" \
             "${args[@]}" > run.log 2>&1
     )
     rc=$?

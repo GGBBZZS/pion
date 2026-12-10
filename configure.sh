@@ -53,6 +53,7 @@ check_required patch
 check_optional meson "needed to build DXVK-Sarek"
 check_optional ninja "needed to build DXVK-Sarek"
 check_optional cmake "needed for some subprojects"
+check_optional i686-w64-mingw32-gcc "needed to build 32-bit PE modules for WoW64"
 check_optional glslangValidator "useful for shader debugging"
 
 printf '\nStaged pieces\n'
