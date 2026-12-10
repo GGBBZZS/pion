@@ -1,10 +1,22 @@
 # Píon
 
-This tree runs Windows games on macOS with a Proton style layout. Wine 12.0-rc1 handles the Windows calls, MoltenVK puts Vulkan on top of Metal, and you can pick WineD3D, DXVK-Sarek or DXMT before every launch. WineD3D and DXVK-Sarek target Metal 2. DXMT needs Metal 3, so it is staged and wired up but not tested on this machine yet.
+Píon is a build and runtime tool that compiles Wine together with graphics translation layers and architecture-specific patches to run Windows games better on macOS. 
 
 The name comes from the pion, the particle that César Lattes helped discover. It is a small tribute to Brazilian physics, and it fits a project that sits between Windows calls and Metal.
 
-Day one status: Wine 12.0-rc1 is built, MoltenVK and the Khronos loader are wired up, and the AIO Graphics Test runs through Vulkan, OpenGL and most Direct3D paths. The patch slots are still empty.
+## Quick Compatibility Status
+
+| Backend / API | Status | Notes |
+| --- | --- | --- |
+| **Vulkan** (MoltenVK) | Working | Runs natively over Metal |
+| **OpenGL** | Working | Supported via macOS OpenGL 4.1 |
+| **Direct3D 7** (WineD3D) | Working | Functional on x86_64 |
+| **Direct3D 8** (64-bit) | Broken / Untested | Wine only builds a 32-bit `d3d8.dll`; DXVK-Sarek's 64-bit `d3d8` exits before the first frame |
+| **Direct3D 9** | Working | Supported via WineD3D and DXVK-Sarek (x86_64) |
+| **Direct3D 10 & 11** (DXVK-Sarek) | Working (x86_64) | Functional on Intel/Metal 2; no official `arm64` binaries in v1.14.1 |
+| **Direct3D 10 & 11** (WineD3D) | Unsupported | macOS stops at OpenGL 4.1, whereas WineD3D requires 4.3+ |
+| **Direct3D 10 & 11** (DXMT) | Untested | Staged for `x86_64` and `arm64`, but requires Metal 3 hardware |
+| **Direct3D 12** | Failing | MoltenVK's Metal shader compiler rejects the compute pipeline on Intel UHD 770 |
 
 ## What is staged
 
@@ -20,9 +32,9 @@ Day one status: Wine 12.0-rc1 is built, MoltenVK and the Khronos loader are wire
 
 ## Requirements
 
-You need the Xcode Command Line Tools and a few Unix tools. On this machine bison, flex, pkg-config, ninja and cmake come from MacPorts, but any prefix works. Meson is needed later for a DXVK build, and `configure.sh` will tell you if it is missing.
+You need the Xcode Command Line Tools and a few Unix tools. On the build machine, `bison`, `flex`, `pkg-config`, `ninja`, and `cmake` come from MacPorts, though any prefix works. `meson` is needed later for a DXVK build, and `configure.sh` will tell you if it is missing.
 
-The built runtime does not need MacPorts or Homebrew. `make stage-deps` copies the Vulkan loader, FreeType and their dependencies into `runtime/common/lib` and rewrites them to load each other with `@loader_path`. After that, Wine finds everything from the bundle, even on a machine without a package manager prefix.
+The built runtime does not need MacPorts or Homebrew. `make stage-deps` copies the Vulkan loader, FreeType, and their dependencies into `runtime/common/lib` and rewrites them to load each other with `@loader_path`. After that, Wine finds everything from the bundle, even on a machine without a package manager prefix.
 
 ## Quick start
 
@@ -63,7 +75,7 @@ files/                 extra runtime files for later
 
 ## Testing
 
-The first target is the AIO Graphics Test program, which renders the same cube through Vulkan, OpenGL and Direct3D 7 through 12.
+The first validation target is the AIO Graphics Test program, which renders the same cube across Vulkan, OpenGL, and Direct3D 7 through 12. Logs and reports are saved to `~/Library/Caches/pion-tests` (see `docs/testing.md` for details).
 
 ```sh
 make test-wined3d
@@ -71,28 +83,17 @@ make test-dxvk
 make test-dxmt
 ```
 
-DXMT has not run here yet because this Mac tops out at Metal 2. The target list is in place for the first Metal 3 machine.
+**AIO Graphics Test Summary (Intel i7-12700 / UHD 770, Metal 2):**
+* **Working:** Vulkan (~505 FPS), OpenGL (~3000 FPS), WineD3D D3D7/D3D9, and DXVK-Sarek D3D9/D3D10/D3D11 (~240–256 FPS).
+* **Failing / Untested:** 64-bit D3D8, D3D12 (Metal shader compiler compute pipeline rejection), WineD3D D3D10+ (macOS OpenGL 4.1 limit), and DXMT (requires Metal 3).
 
-Both commands write logs and reports to `~/Library/Caches/pion-tests`. `docs/testing.md` explains the backends, the expected results and where to look when one of them fails.
+## Tested Games
 
-A five second run on the Intel i7-12700 test machine gives this picture. Numbers are average FPS.
-
-| API | WineD3D | DXVK-Sarek |
-| --- | ---: | ---: |
-| Vulkan | 503 | 505 |
-| OpenGL | 3208 | 2965 |
-| Direct3D 7 | 36 | not run |
-| Direct3D 8 | fails | fails |
-| Direct3D 9 | 2636 | 237 |
-| Direct3D 10 | fails | 256 |
-| Direct3D 11 | fails | 248 |
-| Direct3D 12 | fails | fails |
-
-WineD3D stops at Direct3D 9 here because macOS exposes OpenGL 4.1 and wined3d wants 4.3 for the higher feature levels. Direct3D 8 is a separate story: Wine only builds a 32-bit `d3d8.dll`, and the 64-bit test binary cannot use it. DXVK-Sarek's 64-bit `d3d8` exists but exits before the first frame. Direct3D 12 fails on this Intel GPU because MoltenVK's Metal shader compiler rejects the compute pipeline. Vulkan, OpenGL and DXVK's Direct3D 9, 10 and 11 paths are the ones that work end to end.
+*No real-world games have been benchmarked yet. Results will be documented here as testing progresses.*
 
 ## Patches
 
-Drop patches into `patches/common` when they apply to both architectures. Use `patches/x86_64` or `patches/arm64` for code that only makes sense on one side. Files are applied in name order, so prefix them with `0001-`, `0002-` and so on.
+Drop patches into `patches/common` when they apply to both architectures. Use `patches/x86_64` or `patches/arm64` for code that only makes sense on one side. Files are applied in name order, so prefix them with `0001-`, `0002-`, and so on.
 
 ```sh
 make patches
@@ -102,9 +103,11 @@ scripts/apply-patches.sh --reverse
 
 Patches are applied with `-p1` against `vendor/wine`.
 
-## Not done yet
+## Roadmap
 
-WineD3D cannot do Direct3D 10 or 11 on macOS because the platform stops at OpenGL 4.1. A 64-bit Direct3D 8 game has no Wine builtin to fall back on, and DXVK-Sarek's 64-bit `d3d8` did not finish the test. Direct3D 12 does not run on this Intel GPU because MoltenVK's Metal shader compiler rejects the compute pipeline. DXMT is staged for x86_64 and arm64 but needs Metal 3 and a 64-bit game, so it is untested here. DXVK-Sarek has no arm64 binaries in the 1.14.1 release, so that arm64 runtime slot is empty. Steam on macOS does not run Windows games through a compatibility tool, so `compatibilitytool.vdf` is here for layout parity and future experiments, not as a working Steam integration.
+- [ ] **Validate Build & Hardware Support:** Verify the full build pipeline and test DXMT and native `arm64` execution on Apple Silicon (Metal 3) hardware.
+- [ ] **Test Real Games:** Move beyond synthetic graphics tests and benchmark real Windows games across WineD3D, DXVK-Sarek, and DXMT.
+- [ ] **Add Compatibility Patches:** Populate `patches/common`, `patches/x86_64`, and `patches/arm64` with Wine and runtime fixes to improve game compatibility and stability on macOS.
 
 ## Licenses
 
