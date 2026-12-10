@@ -11,6 +11,6 @@ This tree vendors several projects. They keep their own licenses and copyrights.
 | FreeType | bundled | FTL or GPL-2.0 | https://gitlab.freedesktop.org/freetype/freetype |
 | DXMT | 0.81 | LGPL-2.1 | https://github.com/3Shain/dxmt |
 
-The DXVK-Sarek license text is staged at `runtime/x86_64/dxvk-sarek/LICENSE`. MoltenVK ships its license inside `vendor/moltenvk/LICENSE`. `make fetch-dxmt` downloads the DXMT license next to the staged binaries. The bundled runtime libraries in `runtime/common/lib` keep the licenses of their upstream projects; check the package they came from before redistributing a bundle. Wine keeps its license files inside `vendor/wine`.
+The DXVK-Sarek license text is staged at `runtime/x86_64/dxvk-sarek/LICENSE`. MoltenVK ships its license inside `vendor/moltenvk/LICENSE`. `make fetch-dxmt` downloads the DXMT license next to the staged binaries. The bundled runtime libraries in `runtime/common/lib/<arch>` keep the licenses of their upstream projects; check the package they came from before redistributing a bundle. Wine keeps its license files inside `vendor/wine`.
 
 Do not redistribute a built bundle without carrying those notices along.

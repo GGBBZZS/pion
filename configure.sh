@@ -78,8 +78,9 @@ else
     missing_required=$((missing_required + 1))
 fi
 
-if [ -f "$PION_ROOT/runtime/common/lib/libvulkan.1.dylib" ]; then
-    printf '  ok        runtime libs       bundled (%s)\n' "$(cat "$PION_ROOT/runtime/common/lib/VERSION.vulkan" 2>/dev/null || printf 'staged')"
+RUNTIME_LIBS="$(runtime_lib_dir)"
+if [ -f "$RUNTIME_LIBS/libvulkan.1.dylib" ]; then
+    printf '  ok        runtime libs       %s (%s)\n' "$(host_arch)" "$(cat "$RUNTIME_LIBS/VERSION.vulkan" 2>/dev/null || printf 'staged')"
 elif VULKAN_DIR="$(vulkan_loader_dir)"; then
     printf '  ok        vulkan loader      %s (host, run make stage-deps)\n' "$VULKAN_DIR"
 else

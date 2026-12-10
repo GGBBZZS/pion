@@ -10,7 +10,7 @@ help:
 	@printf '  make fetch-dxvk-sarek  download DXVK-Sarek DLLs and source\n'
 	@printf '  make fetch-dxmt        download DXMT DLLs and winemetal\n'
 	@printf '  make fetch-moltenvk    download MoltenVK only\n'
-	@printf '  make stage-deps        bundle Vulkan loader and FreeType into runtime\n'
+	@printf '  make stage-deps        bundle Vulkan loader and FreeType for this architecture\n'
 	@printf '  make patches           apply patches/common then patches/<arch>\n'
 	@printf '  make build-wine        configure and build Wine into dist/wine\n'
 	@printf '  make status            show what the launcher sees\n'
@@ -19,7 +19,7 @@ help:
 	@printf '  make test-dxvk         run the short AIO test set with DXVK-Sarek\n'
 	@printf '  make test-dxmt         run the short AIO test set with DXMT\n'
 	@printf '  make clean             remove the Wine build directory\n'
-	@printf '  make distclean         remove builds, vendor sources and runtime DLLs\n'
+	@printf '  make distclean         remove build output in dist\n'
 
 fetch: fetch-wine fetch-dxvk-sarek fetch-dxmt fetch-moltenvk
 
@@ -63,7 +63,4 @@ clean:
 	rm -rf dist/wine-build
 
 distclean: clean
-	rm -rf .cache vendor/wine vendor/dxvk-sarek vendor/moltenvk
-	rm -rf runtime/x86_64/dxvk-sarek runtime/arm64/dxvk-sarek runtime/common/moltenvk
-	rm -rf runtime/x86_64/dxmt runtime/arm64/dxmt
-	rm -rf runtime/common/lib
+	rm -rf dist

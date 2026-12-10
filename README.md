@@ -27,14 +27,20 @@ The name comes from the pion, the particle that César Lattes helped discover. I
 | DXVK-Sarek source | 1.14.1 | `vendor/dxvk-sarek` |
 | DXMT | 0.81 | `runtime/x86_64/dxmt`, `runtime/arm64/dxmt` |
 | MoltenVK | 1.4.2 | `runtime/common/moltenvk` |
-| Runtime libs | bundled | `runtime/common/lib` |
+| Runtime libs | bundled per arch | `runtime/common/lib/x86_64`, `runtime/common/lib/arm64` |
 | Patches | none yet | `patches/common`, `patches/x86_64`, `patches/arm64` |
 
 ## Requirements
 
 You need the Xcode Command Line Tools and a few Unix tools. On the build machine, `bison`, `flex`, `pkg-config`, `ninja`, and `cmake` come from MacPorts, though any prefix works. `meson` is needed later for a DXVK build, and `configure.sh` will tell you if it is missing.
 
-The built runtime does not need MacPorts or Homebrew. `make stage-deps` copies the Vulkan loader, FreeType, and their dependencies into `runtime/common/lib` and rewrites them to load each other with `@loader_path`. After that, Wine finds everything from the bundle, even on a machine without a package manager prefix.
+The built runtime does not need MacPorts or Homebrew. `make stage-deps` copies the Vulkan loader, FreeType, and their dependencies into `runtime/common/lib/<arch>` and rewrites them to load each other with `@loader_path`. The launcher picks the directory that matches the host CPU, so an Intel Mac and an Apple Silicon Mac each get their own set.
+
+## Apple Silicon
+
+The bundled libraries come in two sets. `x86_64` serves Intel Macs and x86_64 Wine under Rosetta. `arm64` serves a native arm64 Wine build on Apple Silicon. Both contain the Khronos loader and FreeType.
+
+A native arm64 Wine runs arm64 Windows programs with WineD3D or DXMT. It cannot run x86 or x86_64 Windows programs, because Wine has no CPU translation layer. Those games need an x86_64 Wine build running under Rosetta, which uses the `x86_64` runtime set. DXVK-Sarek 1.14.1 has no arm64 PE DLLs, so the arm64 path relies on WineD3D and DXMT.
 
 ## Quick start
 

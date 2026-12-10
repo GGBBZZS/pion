@@ -30,8 +30,15 @@ dxmt_dir() {
     printf '%s/runtime/%s/dxmt\n' "$PION_ROOT" "$(host_arch)"
 }
 
-runtime_lib_dir() {
+runtime_lib_root() {
     printf '%s/runtime/common/lib\n' "$PION_ROOT"
+}
+
+# Bundled libraries are split by host architecture. A process only loads dylibs
+# that match its own CPU, so one directory per architecture keeps the x86_64
+# and arm64 sets from being mixed up.
+runtime_lib_dir() {
+    printf '%s/%s\n' "$(runtime_lib_root)" "$(host_arch)"
 }
 
 moltenvk_dir() {
@@ -42,7 +49,7 @@ moltenvk_icd() {
     printf '%s/MoltenVK_icd.json\n' "$(moltenvk_dir)"
 }
 
-# Finds the host Vulkan loader. The bundled copy in runtime/common/lib wins,
+# Finds the host Vulkan loader. The bundled copy for this architecture wins,
 # then a MacPorts or Homebrew prefix. Wine dlopen()s the loader at runtime.
 vulkan_loader_dir() {
     local d
@@ -64,7 +71,8 @@ vulkan_loader_dir() {
 }
 
 # Prints the existing directories that should be on dyld's fallback path.
-# runtime/common/lib holds the bundled loader, FreeType and their dependencies.
+# runtime/common/lib/<arch> holds the bundled loader, FreeType and their
+# dependencies for this host.
 runtime_dyld_dirs() {
     local d
     for d in "$(runtime_lib_dir)" "$(moltenvk_dir)"; do

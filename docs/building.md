@@ -18,7 +18,15 @@ If you use Homebrew, the equivalent packages are `meson`, `ninja`, `pkg-config`,
 make stage-deps
 ```
 
-This copies the Vulkan loader and FreeType, plus their dependencies, into `runtime/common/lib`. It rewrites every copied dylib to load its neighbors with `@loader_path` and re-signs them ad hoc. The launcher puts that directory first on `DYLD_FALLBACK_LIBRARY_PATH`.
+This copies the Vulkan loader and FreeType, plus their dependencies, into `runtime/common/lib/<arch>`. It rewrites every copied dylib to load its neighbors with `@loader_path` and re-signs them ad hoc. The launcher puts that directory first on `DYLD_FALLBACK_LIBRARY_PATH`.
+
+The directory name follows the host: `x86_64` on an Intel Mac, `arm64` on Apple Silicon. One staging run produces one set, because the libraries it reads come from the local package manager. To stage the other architecture, unpack a matching set of libraries somewhere and point both variables at it:
+
+```sh
+PION_STAGE_ARCH=arm64 PION_DEP_LIB_DIR=/path/to/arm64/lib make stage-deps
+```
+
+A Wine process only loads the set that matches its own CPU, so the two directories never mix.
 
 Staging reads the libraries from an installed prefix once. After that, the built Wine and the renderers run without MacPorts or Homebrew. Set `PION_DEP_LIB_DIR` if the libraries live somewhere unusual. Run `make stage-deps` again after a Wine rebuild if you want the krb5 and ffmpeg modules from the new build included.
 
@@ -45,7 +53,15 @@ WINE_ARCHS=i386,x86_64,aarch64 make build-wine
 
 Build the two PE architectures with the cross compilers from MacPorts. Building 32-bit PE code on Apple silicon needs the right cross compiler setup and is not wired up yet. The x86_64 path is the one that matches this machine.
 
-Vulkan is the part that fails quietly. `configure` needs the Khronos loader and the MoltenVK headers, or it builds Wine without Vulkan, which leaves DXVK and D3D12 with nothing to talk to. `scripts/build-wine.sh` asks `vulkan_loader_dir()` for the loader, which prefers `runtime/common/lib`, then any host prefix, adds that directory to `LDFLAGS` and passes `--with-vulkan`. Set `VULKAN_LOADER_DIR` or `VULKAN_LIB_DIR` to override it. After configure, `dist/wine-build/include/config.h` should define `SONAME_LIBVULKAN`. If it does not, stop and fix the loader path before waiting through the full build.
+Vulkan is the part that fails quietly. `configure` needs the Khronos loader and the MoltenVK headers, or it builds Wine without Vulkan, which leaves DXVK and D3D12 with nothing to talk to. `scripts/build-wine.sh` asks `vulkan_loader_dir()` for the loader, which prefers `runtime/common/lib/<arch>`, then any host prefix, adds that directory to `LDFLAGS` and passes `--with-vulkan`. Set `VULKAN_LOADER_DIR` or `VULKAN_LIB_DIR` to override it. After configure, `dist/wine-build/include/config.h` should define `SONAME_LIBVULKAN`. If it does not, stop and fix the loader path before waiting through the full build.
+
+## Apple Silicon
+
+On an arm64 host the default build is `--enable-archs=aarch64`, so the resulting Wine runs arm64 Windows programs. This is the path that uses `runtime/common/lib/arm64` and can pick WineD3D or DXMT. DXVK-Sarek 1.14.1 does not publish arm64 PE DLLs, so the `runtime/arm64/dxvk-sarek` slot stays empty.
+
+Most Windows games are x86 or x86_64. Wine has no CPU translation layer, so those need an x86_64 Wine running under Rosetta. That build uses `runtime/common/lib/x86_64`, the set that already carries DXVK-Sarek. There are two ways to get it: build on an Intel Mac and copy `dist/wine`, or install an x86_64 toolchain and Homebrew prefix under Rosetta and run the build with `arch -x86_64`. Píon does not automate the Rosetta build yet.
+
+Check which set the launcher sees with `./pion --status`. The `runtime libs` line prints the architecture and the file count.
 
 ## Patches
 

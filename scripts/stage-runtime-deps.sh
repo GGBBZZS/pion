@@ -5,12 +5,15 @@ PION_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=common.sh
 source "$PION_ROOT/scripts/common.sh"
 
-# Copies the host libraries Wine dlopen()s into runtime/common/lib and points
-# them at each other with @loader_path. After this runs, the built Wine tree
-# does not need MacPorts or Homebrew to start. The staging step still reads the
-# libraries from an installed prefix once.
+# Copies the host libraries Wine dlopen()s into runtime/common/lib/<arch> and
+# points them at each other with @loader_path. After this runs, the built Wine
+# tree does not need MacPorts or Homebrew to start. The staging step still reads
+# the libraries from an installed prefix once, so run it on each architecture
+# you want to ship. Set PION_STAGE_ARCH to stage a set for another architecture
+# when the libraries are already unpacked somewhere.
 
-DEST="$(runtime_lib_dir)"
+DEST="$(runtime_lib_root)/${PION_STAGE_ARCH:-$(host_arch)}"
+ARCH="$(basename "$DEST")"
 MANIFEST="$DEST/MANIFEST"
 
 candidate_lib_dirs() {
@@ -168,6 +171,6 @@ if [ -f "$DEST/libfreetype.6.dylib" ]; then
     printf 'freetype %s\n' "${ft_version:-bundled}" > "$DEST/VERSION.freetype"
 fi
 
-log "runtime libraries staged in $DEST"
+log "runtime libraries staged for $ARCH in $DEST"
 printf '  %s file(s), %s\n' "$(find "$DEST" -maxdepth 1 -name '*.dylib' | wc -l | tr -d ' ')" "$(du -sh "$DEST" | cut -f1)"
 printf 'The launcher now prefers this directory before any host prefix.\n'

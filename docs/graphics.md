@@ -8,6 +8,8 @@ DXVK-Sarek translates Direct3D 8, 9, 10 and 11 to Vulkan. MoltenVK then turns Vu
 
 DXMT translates Direct3D 10 and 11 straight to Metal with no Vulkan step. It needs Metal 3, macOS 14 or newer and a 64-bit game, so it does not run on the Intel test machine. The mode is wired up for the first Metal 3 host.
 
+Architecture narrows the choice. DXVK-Sarek 1.14.1 ships x86 and x86_64 PE DLLs but no arm64 build, so a native arm64 Wine gets WineD3D and DXMT only. An x86_64 Wine under Rosetta on Apple Silicon uses the x86_64 runtime set and has all three renderers.
+
 ## Switching
 
 ```sh
@@ -61,7 +63,7 @@ The installer keeps the same backup and manifest rules as DXVK. Files it already
 
 `runtime/common/moltenvk` holds a universal `libMoltenVK.dylib` for x86_64 and arm64, plus `MoltenVK_icd.json`. The launcher exports `VK_ICD_FILENAMES` and `VK_DRIVER_FILES` so the ICD is easy to find.
 
-Wine's `winevulkan` is itself an ICD, not a full loader. On macOS it needs the Khronos Vulkan loader, usually `libvulkan.1.dylib`, to enumerate ICDs and hand calls to MoltenVK. `make stage-deps` copies that loader into `runtime/common/lib` and rewrites it to load its dependencies with `@loader_path`. The launcher puts that directory first on `DYLD_FALLBACK_LIBRARY_PATH`, so the runtime works without MacPorts or Homebrew. `vulkan_loader_dir()` in `scripts/common.sh` prefers the bundle and falls back to a host prefix when it is missing.
+Wine's `winevulkan` is itself an ICD, not a full loader. On macOS it needs the Khronos Vulkan loader, usually `libvulkan.1.dylib`, to enumerate ICDs and hand calls to MoltenVK. `make stage-deps` copies that loader into `runtime/common/lib/<arch>` and rewrites it to load its dependencies with `@loader_path`. The launcher puts that directory first on `DYLD_FALLBACK_LIBRARY_PATH`, so the runtime works without MacPorts or Homebrew. `vulkan_loader_dir()` in `scripts/common.sh` prefers the bundle for the current architecture and falls back to a host prefix when it is missing.
 
 The MoltenVK manifest needs one adjustment on macOS. Upstream marks the driver with `"is_portability_driver" : true`, which makes the Khronos loader require every application to enable `VK_KHR_portability_enumeration`. DXVK does not enable it, so instance creation fails with `Found no drivers`. `scripts/fetch-moltenvk.sh` strips that field, and the staged copy here already has it removed. If MoltenVK is fetched again, check the manifest before blaming DXVK.
 

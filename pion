@@ -54,6 +54,16 @@ print_status() {
     version="$(cat "$PION_ROOT/runtime/common/moltenvk/VERSION" 2>/dev/null || printf 'missing')"
     printf 'moltenvk:      %s\n' "$version"
 
+    local libs
+    libs="$(runtime_lib_dir)"
+    if [ -f "$libs/libvulkan.1.dylib" ]; then
+        printf 'runtime libs:  %s, %s file(s)\n' \
+            "$(host_arch)" \
+            "$(find "$libs" -maxdepth 1 -name '*.dylib' | wc -l | tr -d ' ')"
+    else
+        printf 'runtime libs:  missing for %s, run make stage-deps\n' "$(host_arch)"
+    fi
+
     if wine="$(wine_binary)"; then
         printf 'wine:          %s\n' "$wine"
     else

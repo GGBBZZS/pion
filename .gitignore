@@ -20,6 +20,4 @@ runtime/x86_64/dxmt/unix/*.so
 runtime/arm64/dxmt/x64/*.dll
 runtime/arm64/dxmt/unix/*.so
 
-runtime/common/lib/
-
 dist/dxmt-*.tar.gz
