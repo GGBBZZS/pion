@@ -29,7 +29,7 @@ The name comes from the pion, the particle that César Lattes helped discover. I
 | DXMT | 0.81 | `runtime/x86_64/dxmt`, `runtime/arm64/dxmt` |
 | MoltenVK | 1.4.2 | `runtime/common/moltenvk` |
 | Runtime libs | bundled per arch | `runtime/common/lib/x86_64`, `runtime/common/lib/arm64` |
-| Patches | none yet | `patches/common`, `patches/x86_64`, `patches/arm64` |
+| Patches | 1 common (Unity app icons) | `patches/common`, `patches/x86_64`, `patches/arm64` |
 
 ## Requirements
 
@@ -101,7 +101,11 @@ make test-dxmt
 
 ## Tested Games
 
-*No real-world games have been benchmarked yet. Results will be documented here as testing progresses.*
+ULTRAKILL is the first working title. It reaches its main menu at 1920x1080 through DXVK-Sarek with low idle CPU. The RUNE Steam emulator logs a missing `steam_api64` fallback, but the game keeps running. ULTRAKILL is also what exposed the bad app icon data in `winemac.drv`, which used to stop Unity before its first frame.
+
+Slendytubbies 3 Campaign opens its configuration dialog and creates a 1280x720 Direct3D 11 swapchain. On the Intel UHD 770 the first frame stays black. The process is alive and mostly idle while it waits inside MoltenVK's Metal compiler for a shader, so the menu never appears. A single compiler thread and a disabled DXVK state cache did not change that result.
+
+Megabonk is unsafe on this machine for now. It loads saves, warms fonts and creates a Direct3D 11 device, then the Intel UHD 770 driver can panic. One run left a `Kernel-*.panic` report with `submitToRing: Work queue failure detected` in `IGHardwareRingBuffer.cpp` and `Megabonk.exe` as the panicked task. Another run ended with another reboot. One DXVK compiler thread and a 30 FPS cap did not prevent it, because the failure is in `AppleIntelTGLGraphics`, not in the DXVK thread pool. Test this title only on a machine you can power cycle, or wait for a Metal 3 path.
 
 ## Patches
 
@@ -118,8 +122,8 @@ Patches are applied with `-p1` against `vendor/wine`.
 ## Roadmap
 
 - [ ] **Validate Build & Hardware Support:** Verify the full build pipeline and test DXMT and native `arm64` execution on Apple Silicon (Metal 3) hardware.
-- [ ] **Test Real Games:** Move beyond synthetic graphics tests and benchmark real Windows games across WineD3D, DXVK-Sarek, and DXMT.
-- [ ] **Add Compatibility Patches:** Populate `patches/common`, `patches/x86_64`, and `patches/arm64` with Wine and runtime fixes to improve game compatibility and stability on macOS.
+- [x] **Test Real Games:** Unity titles now run through the stack. ULTRAKILL reaches its menu, Slendytubbies 3 exposes a Metal compiler stall, and Megabonk exposes an Intel GPU driver panic.
+- [x] **Add Compatibility Patches:** The first common patch fixes Unity app icon data in `winemac.drv`. The other architecture slots are still open.
 
 ## Licenses
 

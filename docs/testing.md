@@ -97,3 +97,25 @@ The 32-bit binary goes through WoW64, so it exercises a different loader path: i
 | Direct3D 11 | fails | 282 |
 
 The pattern matches 64-bit. WineD3D is faster on a trivial D3D9 scene because macOS OpenGL draws it directly, and DXVK pays the Vulkan and Metal cost. WineD3D still cannot create D3D10 or D3D11 devices. DXMT is 64-bit only, so 32-bit D3D10 and D3D11 rely on DXVK-Sarek or WineD3D.
+
+## Unity games
+
+Unity titles use a part of Wine that the synthetic tests never touch: the app icon list that `winemac.drv` hands to Cocoa. `create_app_icon_images()` used to keep a pointer to callback data on the Windows thread stack and read it after several more Win32 calls. Those calls reused the stack. In ULTRAKILL the ninth entry became `icon 0x0 width 48 height 16842810`, the allocation failed, and the exception unwound out of `pthread_once`. The once gate stayed poisoned, so Unity's `Windows.Gaming.Input` monitor blocked forever in `get_desktop_window` and the main thread waited on the start event.
+
+The fix copies the entries into a local array before any other Win32 call and skips entries with no icon or zero dimensions. It lives in `patches/common/0001-winemac-copy-app-icon-entries.patch`.
+
+With the fix, ULTRAKILL creates its 1920x1080 window, compiles shaders, loads assets and reaches the menu. Idle CPU stays low. The RUNE `steam_api64` fallback warning is harmless.
+
+Slendytubbies 3 Campaign shows its configuration dialog and starts a 1280x720 Direct3D 11 swapchain. The window stays black on the Intel UHD 770. A sample of the process shows `dxvk-cs` waiting in `MVKMetalCompiler::compile`, inside `MVKShaderLibrary`, so the game is blocked on the Metal shader compiler rather than on Wine. Turning off the DXVK state cache and using one compiler thread did not remove the stall.
+
+Megabonk loads saves, prewarms fonts and creates a Direct3D 11 device, then the GPU driver fails. One run produced `/Library/Logs/DiagnosticReports/Retired/Kernel-2026-12-11-121133.panic` with `panic(cpu 0 ...): "Enter debugger: submitToRing: Work queue failure detected"` in `IGHardwareRingBuffer.cpp`, and the panicked task was `Megabonk.exe`. Another run rebooted the machine without leaving a report. Limiting `dxvk.numCompilerThreads` and `dxvk.numShaderCompilerThreads` to 1 and setting `DXVK_FRAME_RATE=30` did not prevent it, so those limits are not a safety guarantee. The panic is in `AppleIntelTGLGraphics`.
+
+A cautious first run for a new Unity title uses a small window, a frame cap and a single compiler thread:
+
+```sh
+DXVK_SK_ON=1 DXVK_FRAME_RATE=30 \
+DXVK_CONFIG_FILE="$PWD/.cache/pion-test/dxvk.conf" \
+./pion "/path/to/Game.exe" -screen-width 1280 -screen-height 720 -screen-fullscreen 0
+```
+
+The config sets `dxvk.numCompilerThreads = 1`, `dxvk.numShaderCompilerThreads = 1` and `dxvk.shaderCompilationMethod = async`. It lowers the load without changing the GPU path.

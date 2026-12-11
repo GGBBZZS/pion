@@ -91,6 +91,14 @@ DXMT does not cover Direct3D 9 or 12. Keep DXVK-Sarek around for Direct3D 9 and 
 
 `make fetch-dxmt` stages the release for x86_64 and arm64. The release is 64-bit only, so a 32-bit game stays on WineD3D or DXVK-Sarek.
 
+## Unity and app icons
+
+Wine's macOS driver builds the dock icon from a list that Windows fills during startup. The callback used to leave its result on the Windows thread stack, and `create_app_icon_images()` read it after making more Win32 calls. Those calls overwrote the list, so a Unity icon could arrive with a bogus height. The large allocation threw inside `pthread_once`, and the once gate never reopened. Every later call that needed the desktop window blocked, which is why Unity could sit forever before its first frame. The common patch copies the list into a local array immediately and ignores entries with no icon or zero dimensions.
+
 ## When the window stays black
 
 Check the Wine build first. DXVK can only draw if Wine presents a Vulkan surface through the macOS driver. Wine 12.0-rc1 has that driver in `dlls/winemac.drv/vulkan.c`, but a broken or old build will produce a black window with no shader errors. After that, check that the Vulkan loader is present and that `VK_ICD_FILENAMES` points at the MoltenVK manifest without `is_portability_driver`.
+
+A live process with a black window and low CPU may be waiting in the Metal compiler instead. Sample it with `sample <pid> 1`, then look for `MVKMetalCompiler` or `MVKShaderLibrary` on a DXVK thread. That is a MoltenVK stall, not a Wine window problem, and changing DXVK's D3D options will not move it. On the Intel UHD 770, Slendytubbies 3 shows this pattern.
+
+The Intel driver can fail harder than a stall. Megabonk produced a kernel panic in `AppleIntelTGLGraphics` with `submitToRing: Work queue failure detected`, which reboots the machine. DXVK thread limits and a frame cap do not protect against that, because the fault is below DXVK. Keep unsafe titles away from this GPU or wait for the Metal 3 path.

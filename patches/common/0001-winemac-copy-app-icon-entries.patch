@@ -1,0 +1,39 @@
+diff --git a/dlls/winemac.drv/image.c b/dlls/winemac.drv/image.c
+index 7fb45f3..899546c 100644
+--- a/dlls/winemac.drv/image.c
++++ b/dlls/winemac.drv/image.c
+@@ -249,6 +249,7 @@ CFArrayRef create_app_icon_images(void)
+ {
+     struct dispatch_callback_params params = {.callback = app_icon_callback};
+     CFMutableArrayRef images = NULL;
++    struct app_icon_entry local_entries[64];
+     struct app_icon_entry *entries;
+     ULONG ret_len;
+     unsigned count;
+@@ -264,6 +265,11 @@ CFArrayRef create_app_icon_images(void)
+     }
+     count = ret_len / sizeof(*entries);
+     if (!count || !entries) return NULL;
++    if (count > ARRAYSIZE(local_entries)) count = ARRAYSIZE(local_entries);
++
++    /* The callback data lives on the Windows thread stack. Copy it now,
++     * before any other Win32 call has a chance to overwrite it. */
++    memcpy(local_entries, entries, count * sizeof(*local_entries));
+ 
+     images = CFArrayCreateMutable(NULL, count, &kCFTypeArrayCallBacks);
+     if (!images)
+@@ -274,9 +280,12 @@ CFArrayRef create_app_icon_images(void)
+ 
+     for (i = 0; i < count; i++)
+     {
+-        struct app_icon_entry *icon = &entries[i];
++        struct app_icon_entry *icon = &local_entries[i];
+         CGImageRef cgimage = NULL;
+-        HICON handle = UlongToHandle(icon->icon);
++        HICON handle;
++
++        if (!icon->icon || !icon->width || !icon->height) continue;
++        handle = UlongToHandle(icon->icon);
+         cgimage = create_cgimage_from_icon(handle, icon->width, icon->height);
+         NtUserDestroyCursor(handle, 0);
+ 
