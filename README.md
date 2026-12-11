@@ -101,7 +101,11 @@ make test-dxmt
 
 ## Tested Games
 
-ULTRAKILL is the first working title. It reaches its main menu at 1920x1080 through DXVK-Sarek with low idle CPU. The RUNE Steam emulator logs a missing `steam_api64` fallback, but the game keeps running. ULTRAKILL is also what exposed the bad app icon data in `winemac.drv`, which used to stop Unity before its first frame.
+Pizza Tower runs at 1920x1080 through DXVK-Sarek. The splash screen, pause menu and save data all load, and the game exits cleanly. It is a useful 64-bit Direct3D 11 baseline.
+
+Half-Life 1 runs as a 32-bit WoW64 program with the GoldSrc OpenGL renderer. The main menu and the Black Mesa training level render at the default 640x512 window. This build ignored the `-w` and `-h` flags, so the resolution has to be changed in the video options.
+
+ULTRAKILL reaches its main menu at 1920x1080 through DXVK-Sarek with low idle CPU. The RUNE Steam emulator logs a missing `steam_api64` fallback, but the game keeps running. ULTRAKILL is also what exposed the bad app icon data in `winemac.drv`, which used to stop Unity before its first frame.
 
 Slendytubbies 3 Campaign opens its configuration dialog and creates a 1280x720 Direct3D 11 swapchain. On the Intel UHD 770 the first frame stays black. The process is alive and mostly idle while it waits inside MoltenVK's Metal compiler for a shader, so the menu never appears. A single compiler thread and a disabled DXVK state cache did not change that result.
 
