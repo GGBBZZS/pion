@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Build and runtime documentation
+    url: https://github.com/GGBBZZS/pion/tree/main/docs
+    about: Read the build, graphics, testing and hardware notes before opening an issue.
+  - name: Hardware matrix
+    url: https://github.com/GGBBZZS/pion/blob/main/docs/hardware.md
+    about: Check which machines and renderers have already been tested.

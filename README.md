@@ -99,6 +99,8 @@ make test-dxmt
 * **Failing / Untested:** 64-bit D3D8, D3D12 (Metal shader compiler compute pipeline rejection), WineD3D D3D10+ (macOS OpenGL 4.1 limit), and DXMT (requires Metal 3).
 * **32-bit (WoW64):** WineD3D Vulkan ~414 FPS and D3D9 ~1453 FPS; DXVK-Sarek D3D9 ~226, D3D10 ~259 and D3D11 ~282 FPS.
 
+The machine behind these numbers and the open hardware slots are listed in [`docs/hardware.md`](docs/hardware.md).
+
 ## Tested Games
 
 Pizza Tower runs at 1920x1080 through DXVK-Sarek. The splash screen, pause menu and save data all load, and the game exits cleanly. It is a useful 64-bit Direct3D 11 baseline.
@@ -122,6 +124,10 @@ scripts/apply-patches.sh --reverse
 ```
 
 Patches are applied with `-p1` against `vendor/wine`.
+
+## Contributing
+
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a pull request. Bug reports, hardware reports and feature requests use the templates under `.github/ISSUE_TEMPLATE`. The tested machines and open hardware slots live in [`docs/hardware.md`](docs/hardware.md).
 
 ## Roadmap
 

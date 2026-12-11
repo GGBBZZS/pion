@@ -1,0 +1,131 @@
+name: Hardware report
+description: Add a machine to the hardware matrix or correct an existing row.
+title: "[hardware] "
+labels: ["hardware"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form when Píon has run on a machine that is missing from `docs/hardware.md`.
+        Report only results from the machine you used. A row can say "window only" or "menu only".
+
+  - type: input
+    id: machine
+    attributes:
+      label: Machine model
+      description: The model identifier from `system_profiler SPHardwareDataType`, or the closest description for a Hackintosh or virtual machine.
+      placeholder: MacPro7,1
+    validations:
+      required: true
+
+  - type: input
+    id: cpu
+    attributes:
+      label: CPU
+      placeholder: Intel Core i7-12700, 8P+4E, 20 threads
+    validations:
+      required: true
+
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU
+      description: Include the model, device ID and VRAM when the tool reports them.
+      placeholder: Intel UHD Graphics 770 (0x4680), 1536 MB
+    validations:
+      required: true
+
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: The product version and build from `sw_vers`.
+      placeholder: 26.7.3 (25G342)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: metal
+    attributes:
+      label: Metal support
+      description: Use the value from `system_profiler SPDisplaysDataType`.
+      options:
+        - Metal 3 or newer
+        - Metal 2
+        - Metal 1 or older
+        - Unknown
+    validations:
+      required: true
+
+  - type: dropdown
+    id: arch
+    attributes:
+      label: Host architecture
+      options:
+        - x86_64
+        - arm64
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: status
+    attributes:
+      label: Launcher status
+      description: Paste the output of `./pion --status`.
+      render: shell
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: renderers
+    attributes:
+      label: Renderers tested
+      description: Select every mode that produced a frame or a clear failure.
+      options:
+        - label: WineD3D
+        - label: DXVK-Sarek
+        - label: DXMT
+        - label: Vulkan through MoltenVK
+    validations:
+      required: true
+
+  - type: textarea
+    id: aio
+    attributes:
+      label: AIO Graphics Test results
+      description: List the APIs you ran and the average FPS, or the failure that stopped each one.
+      placeholder: |
+        dx9: 2636 FPS
+        dx11: 248 FPS
+        dx12: fails in MoltenVK's Metal compiler
+    validations:
+      required: false
+
+  - type: textarea
+    id: games
+    attributes:
+      label: Games tested
+      description: Include the title, graphics mode and the visible result.
+      placeholder: ULTRAKILL, DXVK-Sarek, reached the main menu at 1920x1080.
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Paste or attach the relevant launcher and game logs. Large files can be dragged into this field.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: confirmation
+    attributes:
+      label: Confirmation
+      options:
+        - label: These results come from the machine described above.
+          required: true
+        - label: I included either an AIO result or a game result, not only a successful build.
+          required: true

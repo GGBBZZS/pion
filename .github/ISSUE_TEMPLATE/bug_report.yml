@@ -1,0 +1,90 @@
+name: Bug report
+description: Report a crash, a black window, a build failure or a wrong result.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Fill in the fields below. Logs and exact commands are more useful than a long description.
+
+        Do not attach game files or Steam emulator files. A log is enough.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened
+      description: Describe the failure and what you expected instead.
+      placeholder: The window opens, but the first frame stays black and the process uses almost no CPU.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the full launcher command and any game arguments.
+      placeholder: |
+        DXVK_SK_ON=1 ./pion "/path/to/Game.exe" -screen-width 1280 -screen-height 720
+    validations:
+      required: true
+
+  - type: input
+    id: game
+    attributes:
+      label: Game or test
+      description: The executable, AIO API or script that failed.
+      placeholder: ULTRAKILL, AIO dx11, make test-wined3d
+    validations:
+      required: true
+
+  - type: dropdown
+    id: graphics
+    attributes:
+      label: Graphics mode
+      options:
+        - WineD3D
+        - DXVK-Sarek
+        - DXMT
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Commit or release
+      description: The commit hash, tag or date of the build you tested.
+      placeholder: 8fcde54
+
+  - type: textarea
+    id: host
+    attributes:
+      label: Host
+      description: Paste the output of the commands below.
+      value: |
+        sw_vers
+        uname -m
+        ./pion --status
+      render: shell
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Paste the launcher output, Player.log, d3d11.log or the last lines before the failure. Drag large files into this field.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I read the warning about Megabonk and other titles that can panic the Intel GPU driver.
+          required: false
+        - label: I searched the existing issues for the same failure.
+          required: true

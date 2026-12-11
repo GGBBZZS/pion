@@ -1,0 +1,54 @@
+name: Feature request
+description: Suggest a renderer, a script, a compatibility fix or a documentation change.
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is missing or inconvenient today?
+      placeholder: The launcher cannot use a staged renderer when the prefix was created by an older version.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: Describe the change you want and how a user would notice it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other approaches you considered, or the workaround you use now.
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Launcher and prefix handling
+        - Wine build and patches
+        - Graphics renderers
+        - Runtime libraries
+        - Testing and scripts
+        - Documentation
+        - Other
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Help
+      options:
+        - label: I can test this on my machine.
+          required: false
+        - label: I can open a pull request for this.
+          required: false
