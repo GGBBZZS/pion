@@ -95,7 +95,9 @@ Build Wine first and run `make stage-deps` again afterwards, so the krb5 and ffm
 
 `.github/workflows/release.yml` builds both architectures on GitHub runners. The x86_64 job runs on `macos-15-intel`; the arm64 job runs on `macos-26`, because Wine's arm64 loader calls `posix_spawnattr_set_4k_page_size_np`, which first appeared in that SDK.
 
-Homebrew stopped publishing Intel macOS bottles, so the Linux-style "install the dependencies" step is a trap here: on an Intel runner everything except a handful of formulae is compiled from source, and ffmpeg alone takes over an hour. The jobs therefore install only `bison`, `flex`, `pkgconf` and `freetype`, and take the Vulkan loader and the FreeType dylib from the tracked `runtime/common/lib/<arch>` set. No staging step runs on the runner, so the archive carries exactly what the repository tracks.
+Homebrew stopped publishing Intel macOS bottles, so the Linux-style "install the dependencies" step is a trap here: on an Intel runner everything except a handful of formulae is compiled from source, and ffmpeg alone takes over an hour. The Intel job therefore installs MacPorts, which still builds binaries for macOS 15 on x86_64, and takes `bison`, `flex` and `freetype` from it into `/opt/local`. That is the same prefix a local build uses, so the install names in the archive match what was tested by hand.
+
+Both jobs link the Vulkan loader and the FreeType dylib from the tracked `runtime/common/lib/<arch>` set instead of the package manager. No staging step runs on the runner, so the archive carries exactly what the repository tracks. The arm64 job stays on Homebrew, where bottles are still published and the same step takes seconds.
 
 Both jobs use llvm-mingw, downloaded as a release tarball. It is the only ready-made compiler bundle that covers i686, x86_64 and aarch64 Windows, and Wine's configure accepts it for all three.
 

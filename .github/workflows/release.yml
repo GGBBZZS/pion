@@ -75,13 +75,29 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # Homebrew no longer publishes Intel macOS bottles, so anything that is
-      # not already in the image is compiled from source. Keep the list short:
+      # Homebrew stopped publishing Intel macOS bottles, so on this runner every
+      # formula is compiled from source and the four tools below take well over
+      # half an hour. MacPorts still builds binaries for macOS 15 on x86_64 and
+      # installs into /opt/local, which is the prefix the local builds use.
+      - name: Install the Unix build tools (MacPorts)
+        if: matrix.arch == 'x86_64'
+        run: |
+          set -euo pipefail
+          url="https://github.com/macports/macports-base/releases/download/v2.12.7/MacPorts-2.12.7-15-Sequoia.pkg"
+          curl -fL --retry 3 -o "$RUNNER_TEMP/macports.pkg" "$url"
+          sudo installer -pkg "$RUNNER_TEMP/macports.pkg" -target /
+          # The rsync endpoint drops the connection now and then. Two retries
+          # are enough; the third attempt decides the step.
+          sudo /opt/local/bin/port -q sync || sudo /opt/local/bin/port -q sync || sudo /opt/local/bin/port -q sync
+          sudo /opt/local/bin/port -N -q install bison flex freetype
+          echo "/opt/local/bin" >> "$GITHUB_PATH"
+
       # bison and flex build Wine's own tools, FreeType satisfies configure.
       # The Vulkan loader and the FreeType dylib are already tracked under
       # runtime/common/lib and get linked from there, so nothing is staged on
       # the runner.
-      - name: Install Unix build tools
+      - name: Install the Unix build tools (Homebrew)
+        if: matrix.arch == 'arm64'
         run: |
           brew install bison flex pkgconf freetype
           {
@@ -108,12 +124,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
       # Wine only needs the FreeType headers and a library to link the configure
-      # probe against. Both point at the tracked runtime set, not at Homebrew, so
-      # the build matches what the archive ships.
+      # probe against. Both point at the tracked runtime set, not at the package
+      # manager, so the build matches what the archive ships.
       - name: Point the build at the bundled libraries
         run: |
           set -euo pipefail
-          ft="$(brew --prefix freetype)"
+          if [ "${{ matrix.arch }}" = "x86_64" ]; then
+            ft=/opt/local
+          else
+            ft="$(brew --prefix freetype)"
+          fi
           libs="$GITHUB_WORKSPACE/runtime/common/lib/${{ matrix.arch }}"
           [ -f "$libs/libfreetype.6.dylib" ] || { echo "no FreeType for ${{ matrix.arch }}"; exit 1; }
           [ -f "$libs/libvulkan.1.dylib" ] || { echo "no Vulkan loader for ${{ matrix.arch }}"; exit 1; }
