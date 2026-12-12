@@ -57,13 +57,15 @@ for dir in "$PION_ROOT/patches/common" "$PION_ROOT/patches/$ARCH"; do
 
         if [ "$DRY_RUN" = "1" ]; then
             log "checking $rel"
-            patch -p1 --batch --dry-run -d "$WINE_DIR" < "$p"
+            patch -p1 --batch --forward --dry-run -d "$WINE_DIR" < "$p"
         elif [ "$REVERSE" = "1" ]; then
             log "reversing $rel"
             patch -p1 --batch -R -d "$WINE_DIR" < "$p"
         else
+            # --forward stops patch from undoing a change that is already in the
+            # tree. Under --batch it would otherwise assume the reverse.
             log "applying $rel"
-            patch -p1 --batch -d "$WINE_DIR" < "$p"
+            patch -p1 --batch --forward -d "$WINE_DIR" < "$p"
         fi
         count=$((count + 1))
     done

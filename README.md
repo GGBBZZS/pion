@@ -4,6 +4,15 @@ Píon is a build and runtime tool that compiles Wine together with graphics tran
 
 The name comes from the pion, the particle that César Lattes helped discover. It is a small tribute to Brazilian physics, and it fits a project that sits between Windows calls and Metal.
 
+## Downloads
+
+Each pre-release carries two archives, one per CPU. They are self-contained, so a tester unpacks one and runs a game without a toolchain, MacPorts or Homebrew.
+
+- `x86_64` runs on Intel Macs and on Apple Silicon through Rosetta 2. It runs 32-bit and 64-bit Windows programs.
+- `arm64` runs on Apple Silicon. It runs arm64 Windows programs with WineD3D or DXMT, and nothing else.
+
+The release notes list the tested games, the hardware they ran on and the known failures. Build from source if you need a change that is not in the current archive.
+
 ## Quick Compatibility Status
 
 | Backend / API | Status | Notes |

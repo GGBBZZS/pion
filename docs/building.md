@@ -75,7 +75,27 @@ Apply patches before building.
 make patches
 ```
 
-The script applies `patches/common` first, then `patches/<arch>`. Name files with a numeric prefix so the order is obvious.
+The script applies `patches/common` first, then `patches/<arch>`. Name files with a numeric prefix so the order is obvious. It runs `patch` with `--forward`, so a second run skips a patch that is already in the tree instead of undoing it.
+
+The vendored Wine source is clean. The patches are applied by the build, not committed, so a fresh clone has to run `make patches` before `make build-wine`.
+
+## Packaging
+
+```sh
+./scripts/package-release.sh --arch x86_64 --version 0.1.0
+```
+
+The archive lands in `dist/release`, next to a `.sha256` file. It carries the launcher, the Wine install, the runtime set for one architecture, the patches and the docs. The vendor sources and the build directory stay out.
+
+Wine's optional krb5 and ffmpeg modules link the libraries that built them by absolute path. The packaging step adds an `LC_RPATH` for the bundled directory and rewrites those paths to `@rpath`. That only fits when Wine was linked with `-headerpad_max_install_names`, which `scripts/build-wine.sh` now passes. Without it, the rewrite is skipped and the module still resolves through `DYLD_FALLBACK_LIBRARY_PATH`, which the launcher sets. The script prints every dependency it could not absorb.
+
+Build Wine first and run `make stage-deps` again afterwards, so the krb5 and ffmpeg closure is included. An archive is roughly 600 MB and unpacks to about 1.9 GB.
+
+## Builds in CI
+
+`.github/workflows/release.yml` builds both architectures on GitHub runners. The x86_64 job runs on `macos-15-intel` and uses Homebrew's `mingw-w64`. The arm64 job runs on `macos-15` and downloads llvm-mingw, because Homebrew's mingw-w64 does not target aarch64 Windows.
+
+Push a tag that starts with `v` to build both archives and publish them as a pre-release. Run the workflow by hand with `publish` off to keep the archives as workflow artifacts only.
 
 ## Common problems
 

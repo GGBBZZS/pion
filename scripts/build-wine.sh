@@ -12,10 +12,17 @@ ARCH="$(host_arch)"
 
 [ -x "$SRC/configure" ] || die "Wine source is missing. Run scripts/fetch-wine.sh first."
 
+# Optional modules link krb5 and ffmpeg from whatever prefix built them. The
+# packaging step rewrites those load commands to the bundled libraries, and that
+# only works when the Mach-O header has spare room for a longer path. The flag
+# costs nothing at runtime and keeps the archive independent of MacPorts or
+# Homebrew.
+export LDFLAGS="-Wl,-headerpad_max_install_names ${LDFLAGS:-}"
+
 # Wine loads the host Vulkan loader at runtime. Prefer the bundled copy, then
 # any prefix the host provides, and add it to the linker path for configure.
 if VULKAN_LIB_DIR="$(vulkan_loader_dir)"; then
-    export LDFLAGS="-L$VULKAN_LIB_DIR ${LDFLAGS:-}"
+    export LDFLAGS="-L$VULKAN_LIB_DIR $LDFLAGS"
     log "Vulkan loader: $VULKAN_LIB_DIR"
 else
     warn "Vulkan loader not found. Run scripts/stage-runtime-deps.sh or install one first."

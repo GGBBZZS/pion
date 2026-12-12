@@ -1,0 +1,188 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+      - "test-*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Label for the archive names. Leave empty to use the short commit."
+        required: false
+        default: ""
+      publish:
+        description: "Create or update the pre-release with the built archives"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: resolve version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Resolve version and tag
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_VERSION:-}" ]; then
+            version="$INPUT_VERSION"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            version="${GITHUB_REF_NAME}"
+          else
+            version="dev-$(git rev-parse --short HEAD)"
+          fi
+          case "$version" in
+            v*) tag="$version" ;;
+            *) tag="v$version" ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "building $version as $tag"
+
+  build:
+    name: build ${{ matrix.arch }}
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: macos-15-intel
+          - arch: arm64
+            runner: macos-15
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Unix build tools
+        run: |
+          brew install bison flex pkg-config freetype vulkan-loader krb5 ffmpeg
+          {
+            echo "$(brew --prefix bison)/bin"
+            echo "$(brew --prefix flex)/bin"
+            echo "$(brew --prefix pkg-config)/bin"
+          } >> "$GITHUB_PATH"
+
+      - name: Install the x86_64 Windows compilers
+        if: matrix.arch == 'x86_64'
+        run: brew install mingw-w64
+
+      - name: Install the arm64 Windows compilers
+        if: matrix.arch == 'arm64'
+        run: |
+          set -euo pipefail
+          url="$(gh api repos/mstorsjo/llvm-mingw/releases/latest \
+            --jq '.assets[] | select(.name | endswith("ucrt-macos-universal.tar.xz")) | .browser_download_url' \
+            | head -1)"
+          [ -n "$url" ] || { echo "no llvm-mingw macOS asset found"; exit 1; }
+          curl -fL --retry 3 -o "$RUNNER_TEMP/llvm-mingw.tar.xz" "$url"
+          mkdir -p "$RUNNER_TEMP/llvm-mingw"
+          tar -xf "$RUNNER_TEMP/llvm-mingw.tar.xz" -C "$RUNNER_TEMP/llvm-mingw" --strip-components=1
+          echo "$RUNNER_TEMP/llvm-mingw/bin" >> "$GITHUB_PATH"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Show the toolchain
+        run: |
+          set -euo pipefail
+          uname -m
+          which bison flex pkg-config || true
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            aarch64-w64-mingw32-clang --version | head -2
+          else
+            x86_64-w64-mingw32-gcc --version | head -1
+            i686-w64-mingw32-gcc --version | head -1
+          fi
+
+      - name: Apply the patches
+        run: make patches
+
+      - name: Stage the runtime libraries
+        run: make stage-deps
+
+      - name: Build Wine
+        run: make build-wine
+
+      - name: Stage the libraries the Wine build needs
+        run: make stage-deps
+
+      # The runners have little spare disk. The build tree is only needed for
+      # make install, and the archive is made from dist/wine.
+      - name: Free the build tree
+        run: rm -rf dist/wine-build
+
+      - name: Package
+        run: ./scripts/package-release.sh --arch "${{ matrix.arch }}" --version "$VERSION"
+
+      - name: Smoke test the archive
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/smoke"
+          rm -rf "$work"
+          mkdir -p "$work"
+          tar -xzf dist/release/*.tar.gz -C "$work"
+          cd "$work"/*/
+          ./pion --status
+          ./dist/wine/bin/wine --version
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: pion-${{ matrix.arch }}
+          path: |
+            dist/release/*.tar.gz
+            dist/release/*.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: publish pre-release
+    needs: [prepare, build]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download the archives
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create or update the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          ls -lh artifacts
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/*.tar.gz artifacts/*.sha256 --clobber
+          else
+            gh release create "$TAG" artifacts/*.tar.gz artifacts/*.sha256 \
+              --prerelease \
+              --title "Píon $TAG" \
+              --notes-file .github/release-notes.md
+          fi
+          gh release view "$TAG" --json url,isPrerelease,assets
