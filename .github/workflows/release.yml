@@ -159,9 +159,22 @@ jobs:
       - name: Apply the patches
         run: make patches
 
+      # A parallel build prints nothing while the running compiles finish, so a
+      # slow runner looks frozen for minutes at a time. Emit a line every minute
+      # with the object count and the free space, which also catches the disk
+      # filling up before the archive step fails with a confusing error.
       - name: Build Wine
         run: |
           set -o pipefail
+          (
+            while sleep 60; do
+              printf '[progress] %s objects, %s free\n' \
+                "$(find dist/wine-build -name '*.o' 2>/dev/null | wc -l | tr -d ' ')" \
+                "$(df -h / | awk 'NR==2 {print $4}')"
+            done
+          ) &
+          ticker=$!
+          trap 'kill "$ticker" 2>/dev/null || true' EXIT
           make build-wine 2>&1 | tee "$RUNNER_TEMP/wine-build.log"
 
       # The runners have little spare disk. The build tree is only needed for
