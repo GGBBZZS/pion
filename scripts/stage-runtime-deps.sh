@@ -17,7 +17,7 @@ ARCH="$(basename "$DEST")"
 MANIFEST="$DEST/MANIFEST"
 
 candidate_lib_dirs() {
-    local d
+    local d f
     for d in \
         ${PION_DEP_LIB_DIR:-} \
         /opt/local/lib \
@@ -27,6 +27,14 @@ candidate_lib_dirs() {
     do
         [ -d "$d" ] && printf '%s\n' "$d"
     done
+    # Homebrew keeps some of these keg-only, which means the files are only
+    # under opt/<formula>/lib and never appear in the shared lib directory.
+    if command -v brew >/dev/null 2>&1; then
+        for f in freetype vulkan-loader krb5 ffmpeg; do
+            d="$(brew --prefix "$f" 2>/dev/null || true)"
+            [ -n "$d" ] && [ -d "$d/lib" ] && printf '%s\n' "$d/lib"
+        done
+    fi
 }
 
 find_source_lib() {

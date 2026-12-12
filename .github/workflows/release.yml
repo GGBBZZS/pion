@@ -88,6 +88,17 @@ jobs:
         if: matrix.arch == 'x86_64'
         run: brew install mingw-w64
 
+      # Homebrew on Apple Silicon installs into /opt/homebrew, which is not on
+      # clang's default include or library path. Point every build step at it so
+      # configure finds FreeType, the Vulkan headers and their pkg-config files.
+      - name: Record the Homebrew paths
+        run: |
+          set -euo pipefail
+          prefix="$(brew --prefix)"
+          echo "CPPFLAGS=-I$prefix/include" >> "$GITHUB_ENV"
+          echo "LDFLAGS=-L$prefix/lib" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$prefix/lib/pkgconfig:$prefix/opt/krb5/lib/pkgconfig" >> "$GITHUB_ENV"
+
       - name: Install the arm64 Windows compilers
         if: matrix.arch == 'arm64'
         run: |
@@ -122,7 +133,9 @@ jobs:
         run: make stage-deps
 
       - name: Build Wine
-        run: make build-wine
+        run: |
+          set -o pipefail
+          make build-wine 2>&1 | tee "$RUNNER_TEMP/wine-build.log"
 
       - name: Stage the libraries the Wine build needs
         run: make stage-deps
@@ -155,6 +168,38 @@ jobs:
             dist/release/*.sha256
           if-no-files-found: error
           retention-days: 14
+
+      # Logs of a failed run are unreadable without a token, so the job pushes
+      # the tail of the build output to a scratch branch. Fetch it with
+      # git fetch origin ci-logs.
+      - name: Keep the failure log
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          work="$RUNNER_TEMP/ci-log"
+          rm -rf "$work"
+          mkdir -p "$work"
+          cd "$work"
+          {
+            echo "arch: ${{ matrix.arch }}"
+            echo "runner: ${{ matrix.runner }}"
+            echo "date: $(date -u)"
+            df -h / | tail -2
+            echo
+            echo "=== last 400 lines of the build ==="
+            tail -n 400 "$RUNNER_TEMP/wine-build.log" 2>/dev/null || echo "no build log"
+            echo
+            echo "=== configure log tail ==="
+            tail -n 120 "$GITHUB_WORKSPACE/dist/wine-build/config.log" 2>/dev/null || echo "no configure log"
+          } > ci-log.txt
+          git init -q
+          git config user.email ci@pion.invalid
+          git config user.name "Pion CI"
+          git add ci-log.txt
+          git commit -qm "build log for run $GITHUB_RUN_ID"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/ci-logs
 
   publish:
     name: publish pre-release
