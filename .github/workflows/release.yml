@@ -66,7 +66,7 @@ jobs:
           - arch: x86_64
             runner: macos-15-intel
           - arch: arm64
-            runner: macos-15
+            runner: macos-26
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
@@ -75,32 +75,25 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # Homebrew no longer publishes Intel macOS bottles, so anything that is
+      # not already in the image is compiled from source. Keep the list short:
+      # bison and flex build Wine's own tools, FreeType satisfies configure.
+      # The Vulkan loader and the FreeType dylib are already tracked under
+      # runtime/common/lib and get linked from there, so nothing is staged on
+      # the runner.
       - name: Install Unix build tools
         run: |
-          brew install bison flex pkg-config freetype vulkan-loader krb5 ffmpeg
+          brew install bison flex pkgconf freetype
           {
             echo "$(brew --prefix bison)/bin"
             echo "$(brew --prefix flex)/bin"
-            echo "$(brew --prefix pkg-config)/bin"
+            echo "$(brew --prefix pkgconf)/bin"
           } >> "$GITHUB_PATH"
 
-      - name: Install the x86_64 Windows compilers
-        if: matrix.arch == 'x86_64'
-        run: brew install mingw-w64
-
-      # Homebrew on Apple Silicon installs into /opt/homebrew, which is not on
-      # clang's default include or library path. Point every build step at it so
-      # configure finds FreeType, the Vulkan headers and their pkg-config files.
-      - name: Record the Homebrew paths
-        run: |
-          set -euo pipefail
-          prefix="$(brew --prefix)"
-          echo "CPPFLAGS=-I$prefix/include" >> "$GITHUB_ENV"
-          echo "LDFLAGS=-L$prefix/lib" >> "$GITHUB_ENV"
-          echo "PKG_CONFIG_PATH=$prefix/lib/pkgconfig:$prefix/opt/krb5/lib/pkgconfig" >> "$GITHUB_ENV"
-
-      - name: Install the arm64 Windows compilers
-        if: matrix.arch == 'arm64'
+      # llvm-mingw ships ready-made compilers for i686, x86_64 and aarch64
+      # Windows. Homebrew's mingw-w64 has no Intel bottle and no aarch64 target,
+      # so both jobs use this instead.
+      - name: Install the Windows compilers
         run: |
           set -euo pipefail
           url="$(gh api repos/mstorsjo/llvm-mingw/releases/latest \
@@ -114,31 +107,42 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+      # Wine only needs the FreeType headers and a library to link the configure
+      # probe against. Both point at the tracked runtime set, not at Homebrew, so
+      # the build matches what the archive ships.
+      - name: Point the build at the bundled libraries
+        run: |
+          set -euo pipefail
+          ft="$(brew --prefix freetype)"
+          libs="$GITHUB_WORKSPACE/runtime/common/lib/${{ matrix.arch }}"
+          [ -f "$libs/libfreetype.6.dylib" ] || { echo "no FreeType for ${{ matrix.arch }}"; exit 1; }
+          [ -f "$libs/libvulkan.1.dylib" ] || { echo "no Vulkan loader for ${{ matrix.arch }}"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/linklib"
+          ln -sf "$libs/libfreetype.6.dylib" "$RUNNER_TEMP/linklib/libfreetype.dylib"
+          {
+            echo "CPPFLAGS=-I$ft/include/freetype2"
+            echo "LDFLAGS=-L$RUNNER_TEMP/linklib -L$ft/lib"
+            echo "PKG_CONFIG_PATH=$ft/lib/pkgconfig"
+          } >> "$GITHUB_ENV"
+
       - name: Show the toolchain
         run: |
           set -euo pipefail
           uname -m
-          which bison flex pkg-config || true
-          if [ "${{ matrix.arch }}" = "arm64" ]; then
-            aarch64-w64-mingw32-clang --version | head -2
-          else
-            x86_64-w64-mingw32-gcc --version | head -1
-            i686-w64-mingw32-gcc --version | head -1
-          fi
+          bison --version | head -1
+          flex --version
+          pkg-config --version
+          for cc in i686-w64-mingw32-clang x86_64-w64-mingw32-clang aarch64-w64-mingw32-clang; do
+            "$cc" --version | head -1
+          done
 
       - name: Apply the patches
         run: make patches
-
-      - name: Stage the runtime libraries
-        run: make stage-deps
 
       - name: Build Wine
         run: |
           set -o pipefail
           make build-wine 2>&1 | tee "$RUNNER_TEMP/wine-build.log"
-
-      - name: Stage the libraries the Wine build needs
-        run: make stage-deps
 
       # The runners have little spare disk. The build tree is only needed for
       # make install, and the archive is made from dist/wine.
