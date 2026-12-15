@@ -31,6 +31,9 @@ jobs:
       - name: Probe prefix creation
         run: |
           set -uo pipefail
+          # GitHub runs the step with -e. A timed-out attempt must not abort the
+          # remaining ones, so turn errexit back off for the probes.
+          set +e
           cd "$RUNNER_TEMP"/pion/pion-*/
           log="$RUNNER_TEMP/probe-log.txt"
           : > "$log"
@@ -41,6 +44,8 @@ jobs:
           echo "window server: $(ps -axo comm | grep -c WindowServer || true)"
           system_profiler SPDisplaysDataType 2>/dev/null | grep -iE "chipset|metal|vendor" | head -10
           ./pion --status
+
+          dyld="$PWD/runtime/common/lib/x86_64:$PWD/runtime/common/moltenvk"
 
           browse() {
             # $1 name, $2 seconds, then the command. Each attempt gets its own
@@ -60,18 +65,28 @@ jobs:
             echo "result: exit=$rc seconds=$((end - start)) prefix_files=$(find "$prefix" -type f | wc -l | tr -d ' ')"
           }
 
-          # 1. Plain wineboot without any Vulkan environment.
+          # 1. Plain wineboot, with the bundled fonts but no Vulkan environment.
           browse plain 360 env -u VK_ICD_FILENAMES -u VK_DRIVER_FILES \
-            -u DYLD_FALLBACK_LIBRARY_PATH ./dist/wine/bin/wine wineboot -u
+            DYLD_FALLBACK_LIBRARY_PATH="$dyld" ./dist/wine/bin/wine wineboot -u
 
           # 2. Same, with the Vulkan driver disabled.
           browse novulkan 360 env -u VK_ICD_FILENAMES -u VK_DRIVER_FILES \
-            WINEDLLOVERRIDES=winevulkan=d ./dist/wine/bin/wine wineboot -u
+            WINEDLLOVERRIDES=winevulkan=d DYLD_FALLBACK_LIBRARY_PATH="$dyld" \
+            ./dist/wine/bin/wine wineboot -u
 
           # 3. The launcher's own path, including its Vulkan environment. The
           # program does not exist, so the run stops after the prefix is made.
           browse launcher 360 env PION_PREFIX="$RUNNER_TEMP/prefix-launcher" \
             WineD3D_ON=1 ./pion "$RUNNER_TEMP/missing.exe"
+
+          # 4. The launcher with the Vulkan driver disabled, which is the likely
+          # form of the fix for a runner without a usable Vulkan device.
+          browse launcher-novulkan 360 env PION_PREFIX="$RUNNER_TEMP/prefix-launcher-novulkan" \
+            WINEDLLOVERRIDES=winevulkan=d WineD3D_ON=1 \
+            ./pion "$RUNNER_TEMP/missing.exe"
+
+          echo
+          echo "=== done ==="
 
       - name: Push the probe log
         if: always()
