@@ -255,6 +255,15 @@ prefix_is_ready() {
         [ -f "$sysdir/user32.dll" ]
 }
 
+# Stops every process in a prefix. Used when a wineboot left a window nobody
+# answered; the next run then starts from the files that are already there.
+stop_prefix() {
+    local wine="$1" server
+    server="$(dirname "$wine")/wineserver"
+    [ -x "$server" ] || return 0
+    WINEPREFIX="$2" "$server" -k >/dev/null 2>&1 || true
+}
+
 # Creates or repairs a prefix. Wine offers to download Mono and Gecko while it
 # builds one, and that offer is a dialog: a machine with no answer for it waits
 # forever, which is what happens on a fresh CI runner and what a first run on a
@@ -276,6 +285,10 @@ ensure_prefix() {
         prefix_is_ready "$prefix" && return 0
         if [ "$attempt" -lt 3 ]; then
             warn "the prefix is not complete yet, running wineboot again"
+            # Stop everything that still belongs to this prefix first. A
+            # wineboot that gave up waiting leaves its own process behind, and
+            # the next wineboot would only wait on that one's boot event.
+            stop_prefix "$wine" "$prefix"
         fi
     done
     die "could not finish the Wine prefix at $prefix. Remove it and run again."
