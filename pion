@@ -207,6 +207,15 @@ if ! prefix_is_ready "$prefix"; then
     log "creating Wine prefix at $prefix"
     mkdir -p "$prefix"
     "$wine" wineboot -u
+    # wineboot resumes a half-built prefix. Wine only waits five minutes for
+    # the prefix to finish, so a slow disk or a cold cache can leave the first
+    # pass incomplete; a second one usually completes it.
+    if ! prefix_is_ready "$prefix"; then
+        warn "the prefix is not complete yet, running wineboot again"
+        "$wine" wineboot -u
+    fi
+    prefix_is_ready "$prefix" ||
+        die "could not finish the Wine prefix at $prefix. Remove it and run again."
 fi
 
 ensure_vulkan_registered "$wine" "$prefix"

@@ -243,8 +243,16 @@ wine_root() {
     printf '%s\n' "$dir"
 }
 
+# A prefix counts as ready only once the core DLLs are in place. Wine writes
+# system.reg near the start of wineboot, so a run that was interrupted, or one
+# that hit Wine's own five minute wait for the boot event, leaves a prefix that
+# looks created but cannot start a program.
 prefix_is_ready() {
-    [ -f "$1/system.reg" ]
+    local sysdir="$1/drive_c/windows/system32"
+    [ -f "$1/system.reg" ] &&
+        [ -f "$sysdir/kernel32.dll" ] &&
+        [ -f "$sysdir/ntdll.dll" ] &&
+        [ -f "$sysdir/user32.dll" ]
 }
 
 # The new WoW64 mode needs a win64 prefix. macOS no longer runs 32-bit Unix
