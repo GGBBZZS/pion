@@ -4,6 +4,14 @@
 
 PION_ROOT="${PION_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 
+# FEX ships no macOS binaries, so both emulator DLLs are built from this pinned
+# commit with llvm-mingw. Bump both values together.
+PION_FEX_REV="${PION_FEX_REV:-8d41b19f6c16bd2737722db1fc3230b1c2cc902f}"
+PION_FEX_VERSION="${PION_FEX_VERSION:-2612.1}"
+
+fex_pin_revision() { printf '%s\n' "$PION_FEX_REV"; }
+fex_pin_version() { printf '%s\n' "$PION_FEX_VERSION"; }
+
 log() { printf '[Píon] %s\n' "$*"; }
 warn() { printf '[Píon] warning: %s\n' "$*" >&2; }
 die() { printf '[Píon] error: %s\n' "$*" >&2; exit 1; }
@@ -18,16 +26,61 @@ host_arch() {
     esac
 }
 
+# Wine names its install trees after the Windows architecture, which is not the
+# string the rest of the tree uses for the host. The staged runtime keeps
+# x86_64/arm64; Wine keeps x86_64/aarch64.
+wine_pe_arch() {
+    case "$(runtime_arch)" in
+        x86_64) printf 'x86_64\n' ;;
+        arm64) printf 'aarch64\n' ;;
+    esac
+}
+
+# The architecture of the Wine binary, not of the shell. An x86_64 archive can
+# run on Apple Silicon through Rosetta, where uname says arm64 but every DLL and
+# dylib Wine loads has to be x86_64. When Wine is not built yet, fall back to
+# the host so status still has something to print.
+runtime_arch() {
+    local wine binary
+    if wine="$(wine_binary 2>/dev/null)"; then
+        binary="$(file -b "$wine" 2>/dev/null || true)"
+        case "$binary" in
+            *arm64*|*Aarch64*) printf 'arm64\n'; return 0 ;;
+            *x86_64*) printf 'x86_64\n'; return 0 ;;
+        esac
+    fi
+    host_arch
+}
+
 default_prefix() {
     printf '%s/Library/Application Support/pion/prefix\n' "$HOME"
 }
 
 dxvk_dir() {
-    printf '%s/runtime/%s/dxvk-sarek\n' "$PION_ROOT" "$(host_arch)"
+    printf '%s/runtime/%s/dxvk-sarek\n' "$PION_ROOT" "$(runtime_arch)"
 }
 
 dxmt_dir() {
-    printf '%s/runtime/%s/dxmt\n' "$PION_ROOT" "$(host_arch)"
+    printf '%s/runtime/%s/dxmt\n' "$PION_ROOT" "$(runtime_arch)"
+}
+
+# FEX is the CPU emulator Wine loads for Windows programs whose machine is not
+# the host machine. The DLLs are Windows PE, built once and shipped for arm64;
+# on x86_64 Wine and the CPU agree, so there is nothing to emulate.
+fex_dir() {
+    printf '%s/runtime/arm64/fex\n' "$PION_ROOT"
+}
+
+fex_version() {
+    cat "$(fex_dir)/VERSION" 2>/dev/null || printf 'missing'
+}
+
+fex_staged_revision() {
+    cat "$(fex_dir)/REVISION" 2>/dev/null || printf 'unknown'
+}
+
+fex_supported() {
+    [ -f "$(fex_dir)/libarm64ecfex.dll" ] && [ -f "$(fex_dir)/libwow64fex.dll" ]
 }
 
 runtime_lib_root() {
@@ -38,7 +91,7 @@ runtime_lib_root() {
 # that match its own CPU, so one directory per architecture keeps the x86_64
 # and arm64 sets from being mixed up.
 runtime_lib_dir() {
-    printf '%s/%s\n' "$(runtime_lib_root)" "$(host_arch)"
+    printf '%s/%s\n' "$(runtime_lib_root)" "$(runtime_arch)"
 }
 
 moltenvk_dir() {
@@ -144,7 +197,14 @@ graphics_mode_from_env() {
         esac
         return 0
     fi
-    printf 'wined3d\n'
+    # DXVK-Sarek has no arm64 PE build, and every M-series chip has Metal 3, so
+    # DXMT is the sensible default for an arm64 Wine. Rosetta runs the x86_64
+    # build, which keeps the DXVK-Sarek option.
+    if [ "$(runtime_arch)" = "arm64" ]; then
+        printf 'dxmt\n'
+    else
+        printf 'wined3d\n'
+    fi
 }
 
 # Prints the Wine binary that should be used. Returns non-zero when Wine is
@@ -217,6 +277,16 @@ is_32bit_pe() {
     return 1
 }
 
+# True for an arm64 Windows PE file. A program built for arm64ec also reports
+# as x86-64 to `file`, because its COFF header says so on purpose; those are the
+# programs FEX is here to run.
+is_arm64_pe() {
+    case "$(file -b "$1" 2>/dev/null || true)" in
+        *Aarch64*|*ARM64*) return 0 ;;
+    esac
+    return 1
+}
+
 # Wine registers its Vulkan ICD through regsvr32. wineboot usually does it,
 # but a marker keeps the call out of the hot path and survives old prefixes.
 ensure_vulkan_registered() {
@@ -233,6 +303,41 @@ ensure_vulkan_registered() {
     fi
 }
 
+# FEX is a pair of Windows DLLs that Wine loads out of the prefix, not out of
+# its own lib directory. Copy them into system32 and point the two Wow64
+# registry values at them. Without this, an arm64 Wine meets an x86_64 program
+# and stops at xtajit64.dll, which Wine does not ship.
+ensure_fex() {
+    local wine="$1"
+    local prefix="$2"
+    local src sysdir marker version dll changed=0
+
+    [ "$(runtime_arch)" = "arm64" ] || return 0
+    fex_supported || return 0
+
+    src="$(fex_dir)"
+    sysdir="$prefix/drive_c/windows/system32"
+    [ -d "$sysdir" ] || return 0
+
+    for dll in libarm64ecfex.dll libwow64fex.dll; do
+        if ! cmp -s "$src/$dll" "$sysdir/$dll"; then
+            cp -f "$src/$dll" "$sysdir/$dll"
+            changed=1
+        fi
+    done
+
+    version="$(fex_version)"
+    marker="$prefix/.pion/fex"
+    if [ "$changed" = "1" ] || [ "$(cat "$marker" 2>/dev/null)" != "$version" ]; then
+        mkdir -p "$prefix/.pion"
+        "$wine" reg add 'HKLM\Software\Microsoft\Wow64\amd64' /ve /d libarm64ecfex.dll /f >/dev/null 2>&1 ||
+            warn "could not register the x86_64 FEX emulator"
+        "$wine" reg add 'HKLM\Software\Microsoft\Wow64\x86' /ve /d libwow64fex.dll /f >/dev/null 2>&1 ||
+            warn "could not register the 32-bit FEX emulator"
+        printf '%s\n' "$version" > "$marker"
+    fi
+}
+
 # Copies the staged DXVK-Sarek DLLs into the prefix and records them in a
 # manifest so a later switch back to WineD3D can undo the change cleanly.
 install_dxvk_dlls() {
@@ -240,7 +345,7 @@ install_dxvk_dlls() {
     local arch src state backup manifest old_manifest
     local spec variant dest_name src_dir dest_dir dll name rel modules managed
 
-    arch="$(host_arch)"
+    arch="$(runtime_arch)"
     src="$(dxvk_dir)"
     state="$prefix/.pion"
     backup="$state/dll-backup"
@@ -354,11 +459,12 @@ install_wine_file() {
 # prefix, while winemetal.so has to sit next to Wine's own unix libraries.
 install_dxmt_files() {
     local prefix="$1"
-    local arch src state backup manifest old_manifest
+    local arch pe_arch src state backup manifest old_manifest
     local win_root win_state win_backup win_manifest win_old_manifest
     local dll rel managed
 
-    arch="$(host_arch)"
+    arch="$(runtime_arch)"
+    pe_arch="$(wine_pe_arch)"
     src="$(dxmt_dir)"
     state="$prefix/.pion"
     backup="$state/dxmt-backup"
@@ -409,9 +515,9 @@ install_dxmt_files() {
     fi
     : > "$win_manifest"
 
-    install_wine_file "$win_root" "lib/wine/$arch-unix/winemetal.so" \
+    install_wine_file "$win_root" "lib/wine/$pe_arch-unix/winemetal.so" \
         "$src/unix/winemetal.so" "$win_backup" "$win_manifest" "$win_old_manifest"
-    install_wine_file "$win_root" "lib/wine/$arch-windows/winemetal.dll" \
+    install_wine_file "$win_root" "lib/wine/$pe_arch-windows/winemetal.dll" \
         "$src/x64/winemetal.dll" "$win_backup" "$win_manifest" "$win_old_manifest"
     rm -f "$win_old_manifest"
 
@@ -481,6 +587,9 @@ apply_graphics_mode() {
             GRAPHICS_DLL_OVERRIDES='d3d8,d3d9,d3d10core,d3d11,dxgi,ddraw=b'
             ;;
         dxvk-sarek)
+            if [ "$(runtime_arch)" = "arm64" ]; then
+                die "DXVK-Sarek has no arm64 PE build. Use DXMT_ON=1 or WineD3D_ON=1."
+            fi
             remove_dxmt_files "$prefix"
             install_dxvk_dlls "$prefix"
             printf 'dxvk-sarek\n' > "$state/graphics-mode"

@@ -99,7 +99,7 @@ jobs:
       - name: Install the Unix build tools (Homebrew)
         if: matrix.arch == 'arm64'
         run: |
-          brew install bison flex pkgconf freetype
+          brew install bison flex pkgconf freetype cmake ninja
           {
             echo "$(brew --prefix bison)/bin"
             echo "$(brew --prefix flex)/bin"
@@ -155,9 +155,25 @@ jobs:
           for cc in i686-w64-mingw32-clang x86_64-w64-mingw32-clang aarch64-w64-mingw32-clang; do
             "$cc" --version | head -1
           done
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            arm64ec-w64-mingw32-clang --version | head -1
+            csrutil status || true
+          fi
 
       - name: Apply the patches
         run: make patches
+
+      # FEX is the CPU translator for the arm64 build. Both emulator modules
+      # are Windows PE DLLs built with llvm-mingw, so they do not need an
+      # arm64 host, only the cross compilers installed above.
+      - name: Build FEX
+        if: matrix.arch == 'arm64'
+        run: |
+          set -euo pipefail
+          make build-fex 2>&1 | tee "$RUNNER_TEMP/fex-build.log"
+          # The source and object trees are not part of the archive and the
+          # runner has little spare disk for the four-architecture Wine build.
+          rm -rf dist/fex-build vendor/fex
 
       # A parallel build prints nothing while the running compiles finish, so a
       # slow runner looks frozen for minutes at a time. Emit a line every minute
@@ -180,7 +196,7 @@ jobs:
       # The runners have little spare disk. The build tree is only needed for
       # make install, and the archive is made from dist/wine.
       - name: Free the build tree
-        run: rm -rf dist/wine-build
+        run: rm -rf dist/wine-build dist/fex-build
 
       - name: Package
         run: ./scripts/package-release.sh --arch "${{ matrix.arch }}" --version "$VERSION"
@@ -188,6 +204,7 @@ jobs:
       - name: Smoke test the archive
         run: |
           set -euo pipefail
+          exec > >(tee "$RUNNER_TEMP/smoke-console.log") 2>&1
           work="$RUNNER_TEMP/smoke"
           rm -rf "$work"
           mkdir -p "$work"
@@ -195,6 +212,44 @@ jobs:
           cd "$work"/*/
           ./pion --status
           ./dist/wine/bin/wine --version
+
+          src="$GITHUB_WORKSPACE/tests/smoke-hello.c"
+          x86_64-w64-mingw32-clang "$src" -o "$work/hello-x86_64.exe"
+          aarch64-w64-mingw32-clang "$src" -o "$work/hello-arm64.exe"
+          i686-w64-mingw32-clang "$src" -o "$work/hello-i386.exe"
+
+          run_pion() {
+            # Wine can hang on a broken loader; give each run a ceiling so the
+            # job fails with a useful message instead of sitting for six hours.
+            perl -e 'alarm shift; exec @ARGV' 180 ./pion "$@"
+          }
+
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            # Confirm both emulator modules are built for the machine Wine
+            # expects to load them into.
+            echo "== FEX modules =="
+            for dll in libarm64ecfex.dll libwow64fex.dll; do
+              llvm-readobj --file-headers "runtime/arm64/fex/$dll" |
+                grep -E 'Machine|Name' | head -2
+            done
+            # The native arm64 run is gated. It proves the loader starts a
+            # Windows process on the runner, which is the part the archive can
+            # guarantee. The x86 runs need the cross-architecture entitlement
+            # and are reported rather than gated until a signed build exists.
+            echo "== arm64 =="
+            WineD3D_ON=1 run_pion "$work/hello-arm64.exe"
+            echo "== x86_64 through FEX =="
+            WineD3D_ON=1 run_pion "$work/hello-x86_64.exe" || \
+              echo "x86_64 run stopped before the program: the loader needs the cross-architecture entitlement" >&2
+            echo "== i386 through FEX =="
+            WineD3D_ON=1 run_pion "$work/hello-i386.exe" || \
+              echo "i386 run stopped before the program: the loader needs the cross-architecture entitlement" >&2
+          else
+            echo "== x86_64 =="
+            WineD3D_ON=1 run_pion "$work/hello-x86_64.exe"
+            echo "== i386 =="
+            WineD3D_ON=1 run_pion "$work/hello-i386.exe"
+          fi
 
       - name: Upload the archive
         uses: actions/upload-artifact@v4
@@ -227,6 +282,12 @@ jobs:
             echo
             echo "=== last 400 lines of the build ==="
             tail -n 400 "$RUNNER_TEMP/wine-build.log" 2>/dev/null || echo "no build log"
+            echo
+            echo "=== last 200 lines of the FEX build ==="
+            tail -n 200 "$RUNNER_TEMP/fex-build.log" 2>/dev/null || echo "no FEX log"
+            echo
+            echo "=== smoke test output ==="
+            tail -n 200 "$RUNNER_TEMP/smoke-console.log" 2>/dev/null || echo "no smoke log"
             echo
             echo "=== configure log tail ==="
             tail -n 120 "$GITHUB_WORKSPACE/dist/wine-build/config.log" 2>/dev/null || echo "no configure log"

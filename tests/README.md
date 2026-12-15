@@ -11,3 +11,10 @@ make test-wow64
 ```
 
 Point `AIO_EXE` at `tests/AIO-Graphics-Test-32bit.exe` to use it with a different renderer.
+
+`smoke-hello.c` is a small console program that prints the architecture it was built for. CI compiles it four ways and runs the result through Wine, which proves the loader and the CPU translator reached the program:
+
+```sh
+x86_64-w64-mingw32-clang tests/smoke-hello.c -o /tmp/hello.exe
+WineD3D_ON=1 ./pion /tmp/hello.exe
+```

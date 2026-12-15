@@ -29,6 +29,7 @@ Píon/
 │   └── arm64/
 │       ├── dxvk-sarek/        empty until an arm64 build exists
 │       ├── dxmt/              arm64 DXMT build
+│       ├── fex/               FEX emulator DLLs built by make build-fex
 │       └── wined3d/           notes
 ├── vendor/
 │   ├── wine/                  Wine 12.0-rc1 source
@@ -39,11 +40,13 @@ Píon/
 │   ├── fetch-wine.sh
 │   ├── fetch-dxvk-sarek.sh
 │   ├── fetch-dxmt.sh
+│   ├── fetch-fex.sh
 │   ├── fetch-moltenvk.sh
 │   ├── stage-runtime-deps.sh  bundle loader and FreeType into runtime/common/lib/<arch>
 │   ├── fetch-all.sh
 │   ├── apply-patches.sh
 │   ├── build-wine.sh
+│   ├── build-fex.sh
 │   ├── graphics-select.sh
 │   └── run-graphics-tests.sh  AIO Graphics Test harness
 ├── docs/
@@ -54,12 +57,13 @@ Píon/
 
 ## How a launch works
 
-1. `pion` picks a graphics mode from the environment or from `--graphics`.
+1. `pion` picks a graphics mode from the environment or from `--graphics`. The arm64 build defaults to DXMT.
 2. It finds a built Wine binary in `dist/wine/bin`, or stops with a clear message.
 3. It creates the prefix with `wineboot -u` when `system.reg` is missing.
-4. It calls `setup_vulkan_env` and `apply_graphics_mode` from `scripts/common.sh`. The first one exports the MoltenVK ICD and puts the bundled runtime libraries first on `DYLD_FALLBACK_LIBRARY_PATH`.
-5. It exports `WINEDLLOVERRIDES`, the Vulkan ICD paths, the loader search path and the DXVK state cache path.
-6. It runs the game with `exec`.
+4. On arm64 it copies the FEX emulator DLLs into the prefix and points the two `Wow64` registry values at them.
+5. It calls `setup_vulkan_env` and `apply_graphics_mode` from `scripts/common.sh`. The first one exports the MoltenVK ICD and puts the bundled runtime libraries first on `DYLD_FALLBACK_LIBRARY_PATH`.
+6. It exports `WINEDLLOVERRIDES`, the Vulkan ICD paths, the loader search path and the DXVK state cache path.
+7. It runs the game with `exec`.
 
 The prefix lives outside the tree by default, at `~/Library/Application Support/pion/prefix`. That keeps large prefixes away from the source and makes it easy to throw one away.
 

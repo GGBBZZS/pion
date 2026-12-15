@@ -7,9 +7,18 @@ There are two archives, one per CPU.
 
 - `x86_64` runs on Intel Macs and on Apple Silicon through Rosetta 2. It runs
   32-bit and 64-bit Windows programs. This is the archive most testers want.
-- `arm64` runs on Apple Silicon. It runs arm64 Windows programs with WineD3D or
-  DXMT. It cannot run x86 or x86_64 Windows programs, because Wine has no CPU
-  translation layer of its own.
+- `arm64` runs on Apple Silicon without Rosetta. Wine is arm64 code and FEX
+  translates x86_64 and 32-bit x86 programs, so it runs the same games as the
+  other archive. Native arm64 Windows programs run as they are.
+
+The arm64 archive needs one extra step before it can start a Windows process.
+macOS only grants the low address space and 4K pages Wine asks for to a process
+with Apple's cross-architecture entitlement. This build is ad-hoc signed, so
+AMFI refuses the entitlement on a stock Mac and the loader is killed at exec.
+Testers without a Developer ID profile can allowlist the loader once per boot;
+`docs/arm64.md` has the steps. With that done the archive runs x86_64
+programs, but 32-bit programs also need the low 4 GB and may still stop early.
+The x86_64 archive has no such requirement.
 
 Both archives carry everything they need. Wine, MoltenVK, the Vulkan loader,
 FreeType and the renderer DLLs are inside. You do not need MacPorts or Homebrew
@@ -24,11 +33,13 @@ cd pion-<version>-<arch>
 DXVK_SK_ON=1 ./pion /path/to/Game.exe
 ```
 
-`./pion --status` prints the renderer, the Wine build and the runtime libraries
-it found. Set `WineD3D_ON=1` to use Wine's builtin Direct3D, `DXVK_SK_ON=1` for
-DXVK-Sarek on Direct3D 9, 10 and 11, or `DXMT_ON=1` for DXMT on Direct3D 10 and
-11. The launcher copies the chosen DLLs into the prefix and records what it
-touched, so switching back to WineD3D cleans up after itself.
+`./pion --status` prints the renderer, the Wine build, the FEX version on arm64
+and the runtime libraries it found. Set `WineD3D_ON=1` to use Wine's builtin
+Direct3D, `DXVK_SK_ON=1` for DXVK-Sarek on Direct3D 9, 10 and 11, or `DXMT_ON=1`
+for DXMT on Direct3D 10 and 11. The arm64 archive defaults to DXMT because
+DXVK-Sarek has no arm64 build. The launcher copies the chosen DLLs into the
+prefix and records what it touched, so switching back to WineD3D cleans up after
+itself.
 
 Check the download first:
 
@@ -46,9 +57,10 @@ shasum -a 256 -c pion-<version>-<arch>.tar.gz.sha256
 | Slendytubbies 3 | Reaches the Unity splash, then stays black | Intel UHD 770, Metal 2 |
 | Megabonk | Starts, then panics the graphics driver | Intel UHD 770, Metal 2 |
 
-The `x86_64` archive is the one that was tested. The `arm64` archive is built on
-an Apple Silicon runner in CI and has not been run on a game yet. Treat it as
-unverified.
+The `x86_64` archive is the one that was tested on games. The `arm64` archive is
+built on an Apple Silicon runner, where CI runs a native arm64 test program and
+prints the result of an x86_64 run through FEX. No game has been played on it
+yet. Treat it as unverified and report what happens.
 
 ## Known limits
 

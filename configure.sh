@@ -56,6 +56,12 @@ check_optional cmake "needed for some subprojects"
 check_optional i686-w64-mingw32-gcc "needed to build 32-bit PE modules for WoW64"
 check_optional glslangValidator "useful for shader debugging"
 
+if [ "$(host_arch)" = "arm64" ]; then
+    check_required arm64ec-w64-mingw32-clang
+    check_required cmake
+    check_required ninja
+fi
+
 printf '\nStaged pieces\n'
 if [ -f "$PION_ROOT/vendor/wine/VERSION" ]; then
     printf '  ok        wine source        %s\n' "$(cat "$PION_ROOT/vendor/wine/VERSION")"
@@ -67,9 +73,20 @@ fi
 DXVK="$PION_ROOT/runtime/$(host_arch)/dxvk-sarek"
 if [ -f "$DXVK/VERSION" ]; then
     printf '  ok        dxvk-sarek         %s\n' "$(cat "$DXVK/VERSION")"
+elif [ "$(host_arch)" = "arm64" ]; then
+    printf '  optional  dxvk-sarek         not built for arm64, DXMT is the default\n'
 else
     printf '  missing   dxvk-sarek         run make fetch-dxvk-sarek\n'
     missing_required=$((missing_required + 1))
+fi
+
+if [ "$(host_arch)" = "arm64" ]; then
+    if fex_supported; then
+        printf '  ok        fex                %s (%s)\n' "$(fex_version)" "$(fex_staged_revision)"
+    else
+        printf '  missing   fex                run make build-fex\n'
+        missing_required=$((missing_required + 1))
+    fi
 fi
 
 if [ -f "$PION_ROOT/runtime/common/moltenvk/libMoltenVK.dylib" ]; then

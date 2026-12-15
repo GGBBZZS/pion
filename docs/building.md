@@ -36,14 +36,18 @@ Staging reads the libraries from an installed prefix once. After that, the built
 make build-wine
 ```
 
-The script runs `configure` once, then `make -j` and `make install`. Delete `dist/wine-build/config.status` or run `make clean` if you need a fresh configure.
+The script configures the build tree on the first run, then runs `make -j` and
+`make install`. It configures again when the architecture list or the signing
+inputs change, and starts over from an empty directory when the architecture set
+changes. Delete `dist/wine-build/config.status` or run `make clean` if you need a
+fresh configure.
 
 The architecture list depends on the host:
 
 | Host | Default `--enable-archs` |
 | --- | --- |
 | x86_64 | `i386,x86_64` |
-| arm64 | `aarch64` |
+| arm64 | `aarch64,arm64ec,i386` |
 
 Override it with `WINE_ARCHS` when you know what you are doing.
 
@@ -51,21 +55,39 @@ Override it with `WINE_ARCHS` when you know what you are doing.
 WINE_ARCHS=i386,x86_64,aarch64 make build-wine
 ```
 
-On x86_64 the pair `i386,x86_64` is what enables the new WoW64 mode. The Unix side stays 64-bit and the 32-bit Windows programs run as i386 PE modules inside it. macOS has no 32-bit Unix processes, so this is the only way to run them here. The build needs a compiler that can target i686 Windows PE. Wine finds `i686-w64-mingw32-gcc` from MacPorts or Homebrew and falls back to clang. On arm64 the default is `aarch64` only; x86 32-bit programs there need an x86_64 Wine under Rosetta.
+On x86_64 the pair `i386,x86_64` is what enables the new WoW64 mode. The Unix side stays 64-bit and the 32-bit Windows programs run as i386 PE modules inside it. macOS has no 32-bit Unix processes, so this is the only way to run them here. The build needs a compiler that can target i686 Windows PE. Wine finds `i686-w64-mingw32-gcc` from MacPorts or Homebrew and falls back to clang. On arm64 the default is `aarch64,arm64ec,i386`; Wine adds the `x86_64` PE tree on its own because ARM64EC modules link against it. `arm64ec` is what lets Wine stay native while FEX translates x86_64 programs.
 
 A WoW64 prefix is always win64. Do not create the prefix with `WINEARCH=win32`, because Wine rejects that on macOS. `./pion --status` prints `wow64: 32-bit PE available` when the build has the i386 modules.
 
-Building 32-bit PE code on Apple silicon needs a matching cross compiler setup and is not wired up yet. The x86_64 path is the one that matches this machine.
+On Apple silicon the same three-architecture list covers 32-bit PE code, so the build does not need a separate toolchain step. On x86_64, Wine finds `i686-w64-mingw32-gcc` from MacPorts or Homebrew and falls back to clang.
 
 Vulkan is the part that fails quietly. `configure` needs the Khronos loader and the MoltenVK headers, or it builds Wine without Vulkan, which leaves DXVK and D3D12 with nothing to talk to. `scripts/build-wine.sh` asks `vulkan_loader_dir()` for the loader, which prefers `runtime/common/lib/<arch>`, then any host prefix, adds that directory to `LDFLAGS` and passes `--with-vulkan`. The staged directory keeps `libvulkan.dylib` as a link to the versioned library so `-lvulkan` resolves. Set `VULKAN_LOADER_DIR` or `VULKAN_LIB_DIR` to override it. After configure, `dist/wine-build/include/config.h` should define `SONAME_LIBVULKAN`. If it does not, stop and fix the loader path before waiting through the full build.
 
 ## Apple Silicon
 
-On an arm64 host the default build is `--enable-archs=aarch64`, so the resulting Wine runs arm64 Windows programs. This is the path that uses `runtime/common/lib/arm64` and can pick WineD3D or DXMT. DXVK-Sarek 1.14.1 does not publish arm64 PE DLLs, so the `runtime/arm64/dxvk-sarek` slot stays empty.
+On an arm64 host the build is `--enable-archs=aarch64,arm64ec,i386`. The
+resulting Wine runs arm64 Windows programs natively, and x86_64 and 32-bit x86
+programs through FEX. Build the emulator first:
 
-Most Windows games are x86 or x86_64. Wine has no CPU translation layer, so those need an x86_64 Wine running under Rosetta. That build uses `runtime/common/lib/x86_64`, the set that already carries DXVK-Sarek. There are two ways to get it: build on an Intel Mac and copy `dist/wine`, or install an x86_64 toolchain and Homebrew prefix under Rosetta and run the build with `arch -x86_64`. Píon does not automate the Rosetta build yet.
+```sh
+make build-fex
+make build-wine
+```
 
-Check which set the launcher sees with `./pion --status`. The `runtime libs` line prints the architecture and the file count.
+`make build-fex` needs `cmake`, `ninja` and llvm-mingw on `PATH`. It checks out
+the pinned FEX commit into `vendor/fex`, builds `libarm64ecfex.dll` and
+`libwow64fex.dll`, and installs them into `runtime/arm64/fex`. The DLLs are
+Windows PE files and cross-build on any Mac.
+
+The loader still needs Apple's cross-architecture entitlement to start on a
+stock Mac. `docs/arm64.md` covers the signed routes, including the free-account
+`-unmanaged` key and the `PION_ENTITLEMENTS_FILE` variable, and the ad-hoc loader
+allowlist that needs no developer account. The archive's `BUILD-INFO` does not
+claim the arm64 path works until one of them is in place.
+
+DXVK-Sarek 1.14.1 does not publish arm64 PE DLLs, so the `runtime/arm64` set
+stays without it. DXMT is the default renderer, and `DXVK_SK_ON=1` refuses to
+run on arm64 instead of copying DLLs that cannot load.
 
 ## Patches
 
@@ -77,7 +99,7 @@ make patches
 
 The script applies `patches/common` first, then `patches/<arch>`. Name files with a numeric prefix so the order is obvious. It runs `patch` with `--forward`, so a second run skips a patch that is already in the tree instead of undoing it.
 
-The vendored Wine source is clean. The patches are applied by the build, not committed, so a fresh clone has to run `make patches` before `make build-wine`.
+The vendored Wine source is clean, and `make build-wine` does not apply the patches for you. Run `make patches` after a fresh fetch; the release workflow does it before every build.
 
 ## Packaging
 
@@ -99,7 +121,7 @@ Homebrew stopped publishing Intel macOS bottles, so the Linux-style "install the
 
 Both jobs link the Vulkan loader and the FreeType dylib from the tracked `runtime/common/lib/<arch>` set instead of the package manager. No staging step runs on the runner, so the archive carries exactly what the repository tracks. The arm64 job stays on Homebrew, where bottles are still published and the same step takes seconds.
 
-Both jobs use llvm-mingw, downloaded as a release tarball. It is the only ready-made compiler bundle that covers i686, x86_64 and aarch64 Windows, and Wine's configure accepts it for all three.
+Both jobs use llvm-mingw, downloaded as a release tarball. It is the only ready-made compiler bundle that covers i686, x86_64, aarch64 and arm64ec Windows, and Wine's configure accepts it for all four. The arm64 job builds the FEX emulator DLLs before Wine, so the archive can run x86 programs without Rosetta.
 
 Push a tag that starts with `v` to build both archives and publish them as a pre-release. Run the workflow by hand with `publish` off to keep the archives as workflow artifacts only. A failed job appends its build log to the `ci-logs` branch, because Actions logs need a token to read.
 

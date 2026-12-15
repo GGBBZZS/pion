@@ -8,6 +8,7 @@ dist/
 vendor/wine/
 vendor/dxvk-sarek/
 vendor/moltenvk/
+vendor/fex/
 
 runtime/common/moltenvk/libMoltenVK.dylib
 runtime/x86_64/dxvk-sarek/x64/*.dll
@@ -20,6 +21,9 @@ runtime/x86_64/dxmt/unix/*.so
 runtime/arm64/dxmt/x64/*.dll
 runtime/arm64/dxmt/unix/*.so
 
+runtime/arm64/fex/
+
 dist/dxmt-*.tar.gz
 
 AIO Results/
+steam_appid.txt

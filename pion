@@ -37,8 +37,17 @@ print_status() {
     local prefix="$1"
     local arch wine version
 
-    arch="$(host_arch)"
-    printf 'host arch:     %s\n' "$arch"
+    arch="$(runtime_arch)"
+    printf 'host arch:     %s\n' "$(host_arch)"
+    if wine="$(wine_binary 2>/dev/null)"; then
+        if [ "$arch" != "$(host_arch)" ]; then
+            printf 'wine arch:     %s (through Rosetta)\n' "$arch"
+        else
+            printf 'wine arch:     %s\n' "$arch"
+        fi
+    else
+        printf 'wine arch:     not built yet\n'
+    fi
     printf 'prefix:        %s\n' "$prefix"
 
     if [ -f "$prefix/.pion/graphics-mode" ]; then
@@ -58,10 +67,10 @@ print_status() {
     libs="$(runtime_lib_dir)"
     if [ -f "$libs/libvulkan.1.dylib" ]; then
         printf 'runtime libs:  %s, %s file(s)\n' \
-            "$(host_arch)" \
+            "$(runtime_arch)" \
             "$(find "$libs" -maxdepth 1 -type f -name '*.dylib' | wc -l | tr -d ' ')"
     else
-        printf 'runtime libs:  missing for %s, run make stage-deps\n' "$(host_arch)"
+        printf 'runtime libs:  missing for %s, run make stage-deps\n' "$(runtime_arch)"
     fi
 
     if wine="$(wine_binary)"; then
@@ -73,6 +82,14 @@ print_status() {
         fi
     else
         printf 'wine:          not built yet\n'
+    fi
+
+    if [ "$arch" = "arm64" ]; then
+        if fex_supported; then
+            printf 'x86 support:   FEX %s (%s)\n' "$(fex_version)" "$(fex_staged_revision)"
+        else
+            printf 'x86 support:   FEX is not built, arm64 programs only\n'
+        fi
     fi
 
     if [ -f "$PION_ROOT/vendor/wine/VERSION" ]; then
@@ -158,10 +175,24 @@ fi
 
 if [ -f "${program[0]}" ] && is_32bit_pe "${program[0]}"; then
     if ! wow64_supported; then
-        die "32-bit program needs a Wine build with WoW64. Rebuild with --enable-archs=i386,x86_64."
+        die "32-bit program needs a Wine build with WoW64. Rebuild with --enable-archs=i386,x86_64 on Intel or aarch64,arm64ec,i386 on Apple Silicon."
     fi
     if [ "$mode" = "dxmt" ]; then
-        warn "DXMT is 64-bit only, so this 32-bit program will use the builtin modules"
+        # DXMT ships 64-bit modules only. A 32-bit program would load them into
+        # the i386 side of WoW64 and fail, so fall back before touching the
+        # prefix instead of leaving a broken override behind.
+        warn "DXMT has no 32-bit modules, using WineD3D for this program"
+        mode="wined3d"
+    fi
+fi
+
+arch="$(runtime_arch)"
+if [ -f "${program[0]}" ]; then
+    if [ "$arch" = "arm64" ] && ! is_arm64_pe "${program[0]}" && ! fex_supported; then
+        die "this is an x86 Windows program and FEX is not staged. Run make build-fex and package again, or use the x86_64 archive."
+    fi
+    if [ "$arch" = "x86_64" ] && is_arm64_pe "${program[0]}"; then
+        die "this is an arm64 Windows program. Use the arm64 archive on Apple Silicon."
     fi
 fi
 
@@ -179,6 +210,7 @@ if ! prefix_is_ready "$prefix"; then
 fi
 
 ensure_vulkan_registered "$wine" "$prefix"
+ensure_fex "$wine" "$prefix"
 apply_graphics_mode "$mode" "$prefix"
 log "graphics mode: $mode"
 

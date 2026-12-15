@@ -93,6 +93,9 @@ fi
 if [ ! -f "$PION_ROOT/runtime/$ARCH/dxmt/VERSION" ]; then
     warn "DXMT is not staged for $ARCH"
 fi
+if [ "$ARCH" = "arm64" ] && ! fex_supported; then
+    die "FEX is not staged. Run make build-fex before packaging the arm64 archive."
+fi
 
 NAME="pion-$SAFE_VERSION-$ARCH"
 STAGE="$OUT/$NAME"
@@ -112,7 +115,9 @@ for item in pion LICENSE README.md THIRD_PARTY.md Makefile configure.sh scripts 
 done
 
 mkdir -p "$STAGE/tests"
-[ -f "$PION_ROOT/tests/README.md" ] && cp "$PION_ROOT/tests/README.md" "$STAGE/tests/README.md"
+for item in README.md smoke-hello.c; do
+    [ -f "$PION_ROOT/tests/$item" ] && cp "$PION_ROOT/tests/$item" "$STAGE/tests/$item"
+done
 
 # Keep the source version marker so --status can name the Wine tree. The full
 # vendor source is not part of a runtime archive.
@@ -200,12 +205,19 @@ done < <(find "$STAGE/dist/wine" -name '*.so' -type f)
     printf 'wine: %s\n' "$(cat "$PION_ROOT/vendor/wine/VERSION" 2>/dev/null || printf unknown)"
     printf 'dxvk-sarek: %s\n' "$(cat "$PION_ROOT/runtime/$ARCH/dxvk-sarek/VERSION" 2>/dev/null || printf 'not staged')"
     printf 'dxmt: %s\n' "$(cat "$PION_ROOT/runtime/$ARCH/dxmt/VERSION" 2>/dev/null || printf 'not staged')"
+    if [ "$ARCH" = "arm64" ]; then
+        printf 'fex: %s\n' "$(cat "$PION_ROOT/runtime/arm64/fex/VERSION" 2>/dev/null || printf 'not staged')"
+    fi
     printf 'moltenvk: %s\n' "$(cat "$PION_ROOT/runtime/common/moltenvk/VERSION" 2>/dev/null || printf unknown)"
     printf 'runtime libs: %s\n' "$(find "$STAGE/runtime/common/lib/$ARCH" -maxdepth 1 -type f -name '*.dylib' | wc -l | tr -d ' ')"
     printf '\nRun:\n'
     printf '  cd %s\n' "$NAME"
     printf '  ./pion --status\n'
-    printf '  DXVK_SK_ON=1 ./pion /path/to/Game.exe\n'
+    if [ "$ARCH" = "arm64" ]; then
+        printf '  ./pion /path/to/Game.exe\n'
+    else
+        printf '  DXVK_SK_ON=1 ./pion /path/to/Game.exe\n'
+    fi
 } > "$STAGE/BUILD-INFO.txt"
 
 if [ "$ARCH" = "x86_64" ]; then
@@ -214,20 +226,26 @@ This archive is the x86_64 Píon build. It runs on Intel Macs and on Apple
 Silicon through Rosetta 2. Use it for x86 and x86_64 Windows programs, which is
 most Windows games.
 
-The arm64 archive is for native arm64 Windows programs. It does not run x86 or
-x86_64 Windows programs.
+The arm64 archive runs the same programs natively on Apple Silicon, with FEX
+translating the x86 code, and no Rosetta.
 
 Read docs/testing.md before testing a title that is known to hang or panic the
 GPU driver. Megabonk is unsafe on Intel UHD 770 hardware.
 EOF
 else
     cat > "$STAGE/RELEASE-NOTES.txt" <<'EOF'
-This archive is the native arm64 Píon build. It runs on Apple Silicon and runs
-arm64 Windows programs. It does not run x86 or x86_64 Windows programs; use the
-x86_64 archive under Rosetta 2 for those.
+This archive is the native arm64 Píon build for Apple Silicon. Wine runs as
+arm64 code and FEX translates x86_64 and 32-bit x86 Windows programs, so this
+archive runs most Windows games without Rosetta.
 
-DXVK-Sarek is not published for arm64, so the arm64 build uses WineD3D for
-Direct3D 9 and DXMT for Direct3D 10 and 11. DXMT needs Metal 3 hardware.
+DXMT is the default renderer and draws Direct3D 10 and 11 on Metal. WineD3D
+handles Direct3D 9 and below. DXVK-Sarek is not built for arm64.
+
+macOS only grants the low 4 GB address space and 4K pages to a process with the
+cross-architecture entitlement. Until this build is signed with a provisioning
+profile that authorizes it, the loader has to be allowlisted once per Mac and
+again after each reboot. docs/arm64.md has the steps. Without them Wine exits
+with status 137 before it reaches the game.
 
 Read docs/testing.md before testing a title that is known to hang or panic the
 GPU driver.

@@ -11,7 +11,11 @@ Name files with a numeric prefix so the order never depends on locale quirks:
 
 Keep one logical change per file. Write the patch against Wine 12.0-rc1 and mention the upstream bug or commit in the header when there is one.
 
-There are no patches yet. The directories are ready.
+`patches/arm64/0001-wine.inf-use-fex-emulators.patch` points new arm64 prefixes
+at `libarm64ecfex.dll` and `libwow64fex.dll` instead of Wine's own `xtajit64.dll`
+and `xtajit.dll`, which Wine does not ship. The launcher copies the DLLs into the
+prefix and repeats the two registry writes for prefixes created before the
+patch.
 
 ```sh
 make patches

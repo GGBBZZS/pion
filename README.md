@@ -9,7 +9,7 @@ The name comes from the pion, the particle that César Lattes helped discover. I
 Each pre-release carries two archives, one per CPU. They are self-contained, so a tester unpacks one and runs a game without a toolchain, MacPorts or Homebrew.
 
 - `x86_64` runs on Intel Macs and on Apple Silicon through Rosetta 2. It runs 32-bit and 64-bit Windows programs.
-- `arm64` runs on Apple Silicon. It runs arm64 Windows programs with WineD3D or DXMT, and nothing else.
+- `arm64` runs on Apple Silicon without Rosetta. Wine is arm64 code, FEX translates x86_64 and 32-bit x86 Windows programs, and native arm64 programs run as they are. See `docs/arm64.md` for the signing step macOS requires.
 
 The release notes list the tested games, the hardware they ran on and the known failures. Build from source if you need a change that is not in the current archive.
 
@@ -26,7 +26,7 @@ The release notes list the tested games, the hardware they ran on and the known 
 | **Direct3D 10 & 11** (WineD3D) | Unsupported | macOS stops at OpenGL 4.1, whereas WineD3D requires 4.3+ |
 | **Direct3D 10 & 11** (DXMT) | Untested | Staged for `x86_64` and `arm64`, but requires Metal 3 hardware |
 | **Direct3D 12** | Failing | MoltenVK's Metal shader compiler rejects the compute pipeline on Intel UHD 770 |
-| **32-bit programs (WoW64)** | Working | i386 PE modules run inside the 64-bit process; WineD3D and DXVK-Sarek |
+| **32-bit programs (WoW64)** | Working (x86_64) | i386 PE modules run inside the 64-bit process; WineD3D and DXVK-Sarek. On arm64 the i386 module needs FEX and the low address space |
 
 ## What is staged
 
@@ -36,9 +36,10 @@ The release notes list the tested games, the hardware they ran on and the known 
 | DXVK-Sarek DLLs | 1.14.1 | `runtime/x86_64/dxvk-sarek` |
 | DXVK-Sarek source | 1.14.1 | `vendor/dxvk-sarek` |
 | DXMT | 0.81 | `runtime/x86_64/dxmt`, `runtime/arm64/dxmt` |
+| FEX | 2612.1 | `runtime/arm64/fex` |
 | MoltenVK | 1.4.2 | `runtime/common/moltenvk` |
 | Runtime libs | bundled per arch | `runtime/common/lib/x86_64`, `runtime/common/lib/arm64` |
-| Patches | 1 common (Unity app icons) | `patches/common`, `patches/x86_64`, `patches/arm64` |
+| Patches | 1 common, 1 arm64 | `patches/common`, `patches/x86_64`, `patches/arm64` |
 
 ## Requirements
 
@@ -50,11 +51,17 @@ The built runtime does not need MacPorts or Homebrew. `make stage-deps` copies t
 
 The bundled libraries come in two sets. `x86_64` serves Intel Macs and x86_64 Wine under Rosetta. `arm64` serves a native arm64 Wine build on Apple Silicon. Both contain the Khronos loader and FreeType.
 
-A native arm64 Wine runs arm64 Windows programs with WineD3D or DXMT. It cannot run x86 or x86_64 Windows programs, because Wine has no CPU translation layer. Those games need an x86_64 Wine build running under Rosetta, which uses the `x86_64` runtime set. DXVK-Sarek 1.14.1 has no arm64 PE DLLs, so the arm64 path relies on WineD3D and DXMT.
+A native arm64 Wine runs arm64 Windows programs as they are. For x86_64 and
+32-bit x86 programs it loads FEX, which translates the program's instructions
+while Wine itself stays native. `runtime/arm64/fex` carries the two FEX
+emulator DLLs, and `docs/arm64.md` explains how to build them and why macOS
+needs the cross-architecture entitlement before the loader starts. DXMT is the
+default renderer on this path because DXVK-Sarek 1.14.1 has no arm64 PE DLLs.
+The `x86_64` archive under Rosetta remains the fallback.
 
 ## 32-bit programs
 
-Píon builds Wine with the new WoW64 mode, where a 64-bit process runs i386 PE modules. The build compiles both PE architectures with `--enable-archs=i386,x86_64`, and a win64 prefix accepts 32-bit and 64-bit programs. `WINEARCH=win32` is not supported on macOS, and 16-bit programs do not run. `make test-wow64` downloads the 32-bit AIO test and runs it through the same harness.
+Píon builds Wine with the new WoW64 mode, where a 64-bit process runs i386 PE modules. The Intel build compiles them with `--enable-archs=i386,x86_64`, and the arm64 build uses `aarch64,arm64ec,i386`; a win64 prefix accepts 32-bit and 64-bit programs. `WINEARCH=win32` is not supported on macOS, and 16-bit programs do not run. `make test-wow64` downloads the 32-bit AIO test and runs it through the same harness.
 
 ## Quick start
 
