@@ -205,6 +205,11 @@ jobs:
         run: |
           set -euo pipefail
           exec > >(tee "$RUNNER_TEMP/smoke-console.log") 2>&1
+          # MoltenVK prints every extension it knows about, and Wine prints a
+          # fixme for every bitmap explorer draws. Both bury the lines that
+          # matter in a CI log without saying anything about the run.
+          export MVK_CONFIG_LOG_LEVEL=0
+          export WINEDEBUG=fixme-all
           work="$RUNNER_TEMP/smoke"
           rm -rf "$work"
           mkdir -p "$work"
@@ -219,9 +224,12 @@ jobs:
           i686-w64-mingw32-clang "$src" -o "$work/hello-i386.exe"
 
           run_pion() {
-            # Wine can hang on a broken loader; give each run a ceiling so the
-            # job fails with a useful message instead of sitting for six hours.
-            perl -e 'alarm shift; exec @ARGV' 180 ./pion "$@"
+            # The first run creates the prefix with wineboot, which starts
+            # services and explorer and can take minutes on a small runner.
+            # Later runs only start the program. The ceiling keeps a broken
+            # loader from sitting for the job's six-hour limit either way.
+            local limit="${PION_SMOKE_LIMIT:-600}"
+            perl -e 'alarm shift; exec @ARGV' "$limit" ./pion "$@"
           }
 
           if [ "${{ matrix.arch }}" = "arm64" ]; then
@@ -303,7 +311,7 @@ jobs:
             tail -n 200 "$RUNNER_TEMP/fex-build.log" 2>/dev/null || echo "no FEX log"
             echo
             echo "=== smoke test output ==="
-            tail -n 200 "$RUNNER_TEMP/smoke-console.log" 2>/dev/null || echo "no smoke log"
+            tail -n 300 "$RUNNER_TEMP/smoke-console.log" 2>/dev/null || echo "no smoke log"
             echo
             echo "=== configure log tail ==="
             tail -n 120 "$GITHUB_WORKSPACE/dist/wine-build/config.log" 2>/dev/null || echo "no configure log"
