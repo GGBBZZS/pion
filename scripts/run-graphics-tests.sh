@@ -92,11 +92,7 @@ export WINEPREFIX="$prefix"
 setup_vulkan_env
 wow64_prefix_check "$prefix"
 
-if ! prefix_is_ready "$prefix"; then
-    log "creating test prefix at $prefix"
-    mkdir -p "$prefix"
-    "$wine" wineboot -u
-fi
+ensure_prefix "$wine" "$prefix"
 
 ensure_vulkan_registered "$wine" "$prefix"
 apply_graphics_mode "$mode" "$prefix"

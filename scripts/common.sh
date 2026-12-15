@@ -255,6 +255,24 @@ prefix_is_ready() {
         [ -f "$sysdir/user32.dll" ]
 }
 
+# Creates or repairs a prefix. wineboot resumes a half-built prefix, so a
+# second pass finishes what a killed or timed out first pass left behind. Wine
+# only waits five minutes for the boot event, which a slow disk can exceed.
+ensure_prefix() {
+    local wine="$1" prefix="$2"
+
+    prefix_is_ready "$prefix" && return 0
+    log "preparing the Wine prefix at $prefix"
+    mkdir -p "$prefix"
+    "$wine" wineboot -u
+    if ! prefix_is_ready "$prefix"; then
+        warn "the prefix is not complete yet, running wineboot again"
+        "$wine" wineboot -u
+    fi
+    prefix_is_ready "$prefix" ||
+        die "could not finish the Wine prefix at $prefix. Remove it and run again."
+}
+
 # The new WoW64 mode needs a win64 prefix. macOS no longer runs 32-bit Unix
 # processes, so a win32 prefix cannot work here. Drop an inherited WINEARCH
 # and refuse an existing 32-bit prefix with a clear message.
