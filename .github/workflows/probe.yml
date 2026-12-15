@@ -67,9 +67,9 @@ jobs:
               sleep 20
               elapsed=$(( $(date +%s) - start ))
               echo "t=${elapsed}s files=$(find "$prefix" -type f 2>/dev/null | wc -l | tr -d ' ') kernel32=$(test -f "$prefix/drive_c/windows/system32/kernel32.dll" && echo yes || echo no)"
-              if [ "$i" = 4 ]; then
+              if [ "$i" = 6 ] || [ "$i" = 18 ]; then
                 local p
-                for p in $(pgrep -f "wineboot|rundll32|wine-preloader|wineserver" | head -8); do
+                for p in $(pgrep -f "[.]exe|wineserver" | head -8); do
                   echo "--- sample $p: $(ps -o command= -p "$p" | cut -c1-90)"
                   sudo -n sample "$p" 2 -file "$RUNNER_TEMP/sample-$p.txt" >/dev/null 2>&1
                   sed -n '/Call graph:/,/^$/p' "$RUNNER_TEMP/sample-$p.txt" 2>/dev/null | head -20
@@ -81,11 +81,11 @@ jobs:
             wait "$wpid" 2>/dev/null
             echo "last lines:"
             tail -5 "$RUNNER_TEMP/$name.log"
-            echo "prefix files: $(find "$prefix" -type f 2>/dev/null | wc -l | tr -d ' ')"
+            echo "prefix files: $(find "$prefix" -type f 2>/dev/null | wc -l | tr -d ' ') kernel32=$(test -f "$prefix/drive_c/windows/system32/kernel32.dll" && echo yes || echo no)"
           }
 
-          # 1. A fresh prefix, watched and sampled.
-          boot fresh 240
+          # 1. A fresh prefix, watched for ten minutes and sampled twice.
+          boot fresh 600
 
           # 2. A second pass over the same prefix. wineboot is meant to resume a
           # half-built prefix, so this says whether one more attempt is enough.
