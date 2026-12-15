@@ -1,10 +1,9 @@
 name: probe
 
-# Temporary diagnostic workflow. Downloads the published x86_64 archive and
-# studies why wineboot takes so long on the stock Intel runner. Samples the
-# Windows processes while a fresh prefix is built, then tries a second pass on
-# the same prefix and a pass with the PnP drivers disabled. The result is
-# pushed to the probe-logs branch because the job log needs a token.
+# Temporary diagnostic workflow. Runs wineboot on the stock Intel runner with
+# the same overrides the launcher uses and samples the Windows processes while
+# it works, so the log says what wineboot is waiting on instead of only that it
+# ran out of time. A second run without the overrides shows the difference.
 
 on:
   push:
@@ -18,7 +17,7 @@ permissions:
 jobs:
   probe:
     runs-on: macos-15-intel
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - name: Download the archive
         run: |
@@ -32,8 +31,6 @@ jobs:
       - name: Probe prefix creation
         run: |
           set -uo pipefail
-          # GitHub runs the step with -e. A timed-out attempt must not abort the
-          # remaining ones, so turn errexit back off for the probes.
           set +e
           cd "$RUNNER_TEMP"/pion/pion-*/
           log="$RUNNER_TEMP/probe-log.txt"
@@ -41,38 +38,44 @@ jobs:
           exec > >(tee -a "$log") 2>&1
 
           echo "date: $(date -u)"
-          echo "host: $(uname -m) $(sw_vers -productVersion) cpus=$(sysctl -n hw.ncpu) mem=$(sysctl -n hw.memsize)"
-          sysctl -n machdep.cpu.brand_string
+          echo "host: $(uname -m) $(sw_vers -productVersion) cpus=$(sysctl -n hw.ncpu)"
+          echo "wine cache:"
+          ls -la ~/.cache/wine 2>&1 | head -5
           ./pion --status
 
           dyld="$PWD/runtime/common/lib/x86_64:$PWD/runtime/common/moltenvk"
           wineboot=./dist/wine/bin/wine
 
-          # Boots a prefix in the background and reports progress every 20s. When
-          # it has been running a while, sample the Windows processes so the log
-          # says where the time is spent rather than only that it ran out.
+          # $1 name, $2 seconds to watch, $3 overrides (empty for none)
           boot() {
-            # $1 name, $2 seconds to watch
-            local name="$1" watch="$2"
+            local name="$1" watch="$2" overrides="$3"
             local prefix="$RUNNER_TEMP/prefix-$name"
             local start elapsed i
             rm -rf "$prefix"
             echo
-            echo "=== $name ==="
+            echo "=== $name overrides=[$overrides] ==="
             start=$(date +%s)
-            WINEPREFIX="$prefix" WINEDEBUG=fixme-all DYLD_FALLBACK_LIBRARY_PATH="$dyld" \
-              "$wineboot" wineboot -u > "$RUNNER_TEMP/$name.log" 2>&1 &
+            if [ -n "$overrides" ]; then
+              WINEPREFIX="$prefix" WINEDLLOVERRIDES="$overrides" WINEDEBUG=fixme-all \
+                DYLD_FALLBACK_LIBRARY_PATH="$dyld" \
+                "$wineboot" wineboot -u > "$RUNNER_TEMP/$name.log" 2>&1 &
+            else
+              WINEPREFIX="$prefix" WINEDEBUG=fixme-all DYLD_FALLBACK_LIBRARY_PATH="$dyld" \
+                "$wineboot" wineboot -u > "$RUNNER_TEMP/$name.log" 2>&1 &
+            fi
             local wpid=$!
             for i in $(seq 1 $((watch / 20))); do
               sleep 20
               elapsed=$(( $(date +%s) - start ))
               echo "t=${elapsed}s files=$(find "$prefix" -type f 2>/dev/null | wc -l | tr -d ' ') kernel32=$(test -f "$prefix/drive_c/windows/system32/kernel32.dll" && echo yes || echo no)"
-              if [ "$i" = 6 ] || [ "$i" = 18 ]; then
+              if [ "$i" = 5 ] || [ "$i" = 12 ]; then
                 local p
-                for p in $(pgrep -f "[.]exe|wineserver" | head -8); do
-                  echo "--- sample $p: $(ps -o command= -p "$p" | cut -c1-90)"
-                  sudo -n sample "$p" 2 -file "$RUNNER_TEMP/sample-$p.txt" >/dev/null 2>&1
-                  sed -n '/Call graph:/,/^$/p' "$RUNNER_TEMP/sample-$p.txt" 2>/dev/null | head -20
+                for p in $(pgrep -f "[.]exe|wineserver" | head -10); do
+                  echo "--- $p $(ps -o etime= -p "$p" | tr -d ' ') $(ps -o command= -p "$p" | cut -c1-80)"
+                done
+                for p in $(pgrep -f "[.]exe" | head -6); do
+                  sudo -n sample "$p" 2 -file "$RUNNER_TEMP/sample-$name-$p.txt" >/dev/null 2>&1
+                  sed -n '/Call graph:/,/^$/p' "$RUNNER_TEMP/sample-$name-$p.txt" 2>/dev/null | head -16
                 done
               fi
               kill -0 "$wpid" 2>/dev/null || { echo "wineboot exited after ${elapsed}s"; break; }
@@ -80,34 +83,16 @@ jobs:
             kill -9 "$wpid" 2>/dev/null
             wait "$wpid" 2>/dev/null
             echo "last lines:"
-            tail -5 "$RUNNER_TEMP/$name.log"
+            tail -4 "$RUNNER_TEMP/$name.log"
             echo "prefix files: $(find "$prefix" -type f 2>/dev/null | wc -l | tr -d ' ') kernel32=$(test -f "$prefix/drive_c/windows/system32/kernel32.dll" && echo yes || echo no)"
+            pkill -f "$prefix" 2>/dev/null
           }
 
-          # 1. A fresh prefix, watched for ten minutes and sampled twice.
-          boot fresh 600
+          # 1. The launcher's own setup run, overrides and all.
+          boot launcher 420 "mscoree,mshtml="
 
-          # 2. A second pass over the same prefix. wineboot is meant to resume a
-          # half-built prefix, so this says whether one more attempt is enough.
-          echo
-          echo "=== resume ==="
-          start=$(date +%s)
-          WINEPREFIX="$RUNNER_TEMP/prefix-fresh" WINEDEBUG=fixme-all \
-            DYLD_FALLBACK_LIBRARY_PATH="$dyld" \
-            perl -e 'alarm shift; exec @ARGV' 300 \
-            "$wineboot" wineboot -u > "$RUNNER_TEMP/resume.log" 2>&1
-          echo "resume rc=$? after $(( $(date +%s) - start ))s kernel32=$(test -f "$RUNNER_TEMP/prefix-fresh/drive_c/windows/system32/kernel32.dll" && echo yes || echo no)"
-
-          # 3. A fresh prefix with the PnP drivers disabled, in case the driver
-          # install is what stalls.
-          echo
-          echo "=== nodrivers ==="
-          start=$(date +%s)
-          WINEPREFIX="$RUNNER_TEMP/prefix-nodrivers" WINEDEBUG=fixme-all \
-            WINEDLLOVERRIDES="wineusb=d;winebth=d" DYLD_FALLBACK_LIBRARY_PATH="$dyld" \
-            perl -e 'alarm shift; exec @ARGV' 300 \
-            "$wineboot" wineboot -u > "$RUNNER_TEMP/nodrivers.log" 2>&1
-          echo "nodrivers rc=$? after $(( $(date +%s) - start ))s kernel32=$(test -f "$RUNNER_TEMP/prefix-nodrivers/drive_c/windows/system32/kernel32.dll" && echo yes || echo no)"
+          # 2. The same without overrides, to compare.
+          boot plain 240 ""
 
           echo
           echo "=== done ==="
