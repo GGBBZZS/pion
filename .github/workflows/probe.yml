@@ -1,9 +1,10 @@
 name: probe
 
 # Temporary diagnostic workflow. Downloads the published x86_64 archive and
-# tries to create a prefix a few different ways, so we can tell whether the
-# stock runner can boot Wine at all and which setting changes the outcome. The
-# result is pushed to the probe-logs branch because the job log needs a token.
+# studies why wineboot takes so long on the stock Intel runner. Samples the
+# Windows processes while a fresh prefix is built, then tries a second pass on
+# the same prefix and a pass with the PnP drivers disabled. The result is
+# pushed to the probe-logs branch because the job log needs a token.
 
 on:
   push:
@@ -40,50 +41,73 @@ jobs:
           exec > >(tee -a "$log") 2>&1
 
           echo "date: $(date -u)"
-          echo "host: $(uname -m) $(sw_vers -productVersion)"
-          echo "window server: $(ps -axo comm | grep -c WindowServer || true)"
-          system_profiler SPDisplaysDataType 2>/dev/null | grep -iE "chipset|metal|vendor" | head -10
+          echo "host: $(uname -m) $(sw_vers -productVersion) cpus=$(sysctl -n hw.ncpu) mem=$(sysctl -n hw.memsize)"
+          sysctl -n machdep.cpu.brand_string
           ./pion --status
 
           dyld="$PWD/runtime/common/lib/x86_64:$PWD/runtime/common/moltenvk"
+          wineboot=./dist/wine/bin/wine
 
-          browse() {
-            # $1 name, $2 seconds, then the command. Each attempt gets its own
-            # prefix and a ceiling so a hung wineboot does not eat the job.
-            local name="$1"; shift
-            local limit="$1"; shift
+          # Boots a prefix in the background and reports progress every 20s. When
+          # it has been running a while, sample the Windows processes so the log
+          # says where the time is spent rather than only that it ran out.
+          boot() {
+            # $1 name, $2 seconds to watch
+            local name="$1" watch="$2"
             local prefix="$RUNNER_TEMP/prefix-$name"
-            local start end rc
+            local start elapsed i
             rm -rf "$prefix"
             echo
             echo "=== $name ==="
             start=$(date +%s)
-            WINEPREFIX="$prefix" WINEDEBUG=fixme-all \
-              perl -e 'alarm shift; exec @ARGV' "$limit" "$@"
-            rc=$?
-            end=$(date +%s)
-            echo "result: exit=$rc seconds=$((end - start)) prefix_files=$(find "$prefix" -type f | wc -l | tr -d ' ')"
+            WINEPREFIX="$prefix" WINEDEBUG=fixme-all DYLD_FALLBACK_LIBRARY_PATH="$dyld" \
+              "$wineboot" wineboot -u > "$RUNNER_TEMP/$name.log" 2>&1 &
+            local wpid=$!
+            for i in $(seq 1 $((watch / 20))); do
+              sleep 20
+              elapsed=$(( $(date +%s) - start ))
+              echo "t=${elapsed}s files=$(find "$prefix" -type f 2>/dev/null | wc -l | tr -d ' ') kernel32=$(test -f "$prefix/drive_c/windows/system32/kernel32.dll" && echo yes || echo no)"
+              if [ "$i" = 4 ]; then
+                local p
+                for p in $(pgrep -f "wineboot|rundll32|wine-preloader|wineserver" | head -8); do
+                  echo "--- sample $p: $(ps -o command= -p "$p" | cut -c1-90)"
+                  sudo -n sample "$p" 2 -file "$RUNNER_TEMP/sample-$p.txt" >/dev/null 2>&1
+                  sed -n '/Call graph:/,/^$/p' "$RUNNER_TEMP/sample-$p.txt" 2>/dev/null | head -20
+                done
+              fi
+              kill -0 "$wpid" 2>/dev/null || { echo "wineboot exited after ${elapsed}s"; break; }
+            done
+            kill -9 "$wpid" 2>/dev/null
+            wait "$wpid" 2>/dev/null
+            echo "last lines:"
+            tail -5 "$RUNNER_TEMP/$name.log"
+            echo "prefix files: $(find "$prefix" -type f 2>/dev/null | wc -l | tr -d ' ')"
           }
 
-          # 1. Plain wineboot, with the bundled fonts but no Vulkan environment.
-          browse plain 360 env -u VK_ICD_FILENAMES -u VK_DRIVER_FILES \
-            DYLD_FALLBACK_LIBRARY_PATH="$dyld" ./dist/wine/bin/wine wineboot -u
+          # 1. A fresh prefix, watched and sampled.
+          boot fresh 240
 
-          # 2. Same, with the Vulkan driver disabled.
-          browse novulkan 360 env -u VK_ICD_FILENAMES -u VK_DRIVER_FILES \
-            WINEDLLOVERRIDES=winevulkan=d DYLD_FALLBACK_LIBRARY_PATH="$dyld" \
-            ./dist/wine/bin/wine wineboot -u
+          # 2. A second pass over the same prefix. wineboot is meant to resume a
+          # half-built prefix, so this says whether one more attempt is enough.
+          echo
+          echo "=== resume ==="
+          start=$(date +%s)
+          WINEPREFIX="$RUNNER_TEMP/prefix-fresh" WINEDEBUG=fixme-all \
+            DYLD_FALLBACK_LIBRARY_PATH="$dyld" \
+            perl -e 'alarm shift; exec @ARGV' 300 \
+            "$wineboot" wineboot -u > "$RUNNER_TEMP/resume.log" 2>&1
+          echo "resume rc=$? after $(( $(date +%s) - start ))s kernel32=$(test -f "$RUNNER_TEMP/prefix-fresh/drive_c/windows/system32/kernel32.dll" && echo yes || echo no)"
 
-          # 3. The launcher's own path, including its Vulkan environment. The
-          # program does not exist, so the run stops after the prefix is made.
-          browse launcher 360 env PION_PREFIX="$RUNNER_TEMP/prefix-launcher" \
-            WineD3D_ON=1 ./pion "$RUNNER_TEMP/missing.exe"
-
-          # 4. The launcher with the Vulkan driver disabled, which is the likely
-          # form of the fix for a runner without a usable Vulkan device.
-          browse launcher-novulkan 360 env PION_PREFIX="$RUNNER_TEMP/prefix-launcher-novulkan" \
-            WINEDLLOVERRIDES=winevulkan=d WineD3D_ON=1 \
-            ./pion "$RUNNER_TEMP/missing.exe"
+          # 3. A fresh prefix with the PnP drivers disabled, in case the driver
+          # install is what stalls.
+          echo
+          echo "=== nodrivers ==="
+          start=$(date +%s)
+          WINEPREFIX="$RUNNER_TEMP/prefix-nodrivers" WINEDEBUG=fixme-all \
+            WINEDLLOVERRIDES="wineusb=d;winebth=d" DYLD_FALLBACK_LIBRARY_PATH="$dyld" \
+            perl -e 'alarm shift; exec @ARGV' 300 \
+            "$wineboot" wineboot -u > "$RUNNER_TEMP/nodrivers.log" 2>&1
+          echo "nodrivers rc=$? after $(( $(date +%s) - start ))s kernel32=$(test -f "$RUNNER_TEMP/prefix-nodrivers/drive_c/windows/system32/kernel32.dll" && echo yes || echo no)"
 
           echo
           echo "=== done ==="
