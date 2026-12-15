@@ -255,22 +255,30 @@ prefix_is_ready() {
         [ -f "$sysdir/user32.dll" ]
 }
 
-# Creates or repairs a prefix. wineboot resumes a half-built prefix, so a
-# second pass finishes what a killed or timed out first pass left behind. Wine
-# only waits five minutes for the boot event, which a slow disk can exceed.
+# Creates or repairs a prefix. Wine offers to download Mono and Gecko while it
+# builds one, and that offer is a dialog: a machine with no answer for it waits
+# forever, which is what happens on a fresh CI runner and what a first run on a
+# new Mac would do without a network. Both are optional, so the setup run has
+# mscoree and mshtml disabled. wineboot resumes a half-built prefix, so a
+# second pass finishes what a killed or timed out first pass left behind.
 ensure_prefix() {
-    local wine="$1" prefix="$2"
+    local wine="$1" prefix="$2" overrides attempt
 
     prefix_is_ready "$prefix" && return 0
     log "preparing the Wine prefix at $prefix"
     mkdir -p "$prefix"
-    "$wine" wineboot -u
-    if ! prefix_is_ready "$prefix"; then
-        warn "the prefix is not complete yet, running wineboot again"
-        "$wine" wineboot -u
-    fi
-    prefix_is_ready "$prefix" ||
-        die "could not finish the Wine prefix at $prefix. Remove it and run again."
+
+    overrides="mscoree,mshtml="
+    [ -n "${WINEDLLOVERRIDES:-}" ] && overrides="$overrides;$WINEDLLOVERRIDES"
+
+    for attempt in 1 2 3; do
+        WINEDLLOVERRIDES="$overrides" "$wine" wineboot -u || true
+        prefix_is_ready "$prefix" && return 0
+        if [ "$attempt" -lt 3 ]; then
+            warn "the prefix is not complete yet, running wineboot again"
+        fi
+    done
+    die "could not finish the Wine prefix at $prefix. Remove it and run again."
 }
 
 # The new WoW64 mode needs a win64 prefix. macOS no longer runs 32-bit Unix

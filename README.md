@@ -77,6 +77,8 @@ DXMT_ON=1 ./pion /path/to/game.exe
 
 `make fetch` is safe to run again. It skips anything that is already staged.
 
+The first launch builds the Wine prefix, which takes about a minute on a current Mac. Wine would normally offer to download Mono and Gecko during that step, and on a headless machine the offer waits forever, so the launcher disables both while the prefix is built. A game that needs .NET can still have Mono installed later through `winecfg`.
+
 ## Choosing the renderer
 
 The launcher reads one variable at a time. Set `WineD3D_ON=1` for Wine's builtin Direct3D. Set `DXVK_SK_ON=1` for the DXVK-Sarek DLLs. Set `DXMT_ON=1` for DXMT, which translates Direct3D 10 and 11 straight to Metal. Leave all three unset and the launcher falls back to WineD3D. Setting more than one is an error on purpose.
