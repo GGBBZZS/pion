@@ -12,7 +12,7 @@ make test-wow64
 
 Point `AIO_EXE` at `tests/AIO-Graphics-Test-32bit.exe` to use it with a different renderer.
 
-`smoke-hello.c` is a small console program that prints the architecture it was built for. CI compiles it four ways and runs the result through Wine, which proves the loader and the CPU translator reached the program:
+`smoke-hello.c` is a small console program that prints the architecture it was built for. CI compiles it for x86_64, i386 and arm64 and runs the result through Wine. On an x86_64 runner both x86 builds must print their line. On the stock arm64 runner macOS kills the ad-hoc loader before `wineboot` finishes, so the job reports that and skips the runtime checks until a signed build exists.
 
 ```sh
 x86_64-w64-mingw32-clang tests/smoke-hello.c -o /tmp/hello.exe

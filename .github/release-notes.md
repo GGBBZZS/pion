@@ -57,10 +57,11 @@ shasum -a 256 -c pion-<version>-<arch>.tar.gz.sha256
 | Slendytubbies 3 | Reaches the Unity splash, then stays black | Intel UHD 770, Metal 2 |
 | Megabonk | Starts, then panics the graphics driver | Intel UHD 770, Metal 2 |
 
-The `x86_64` archive is the one that was tested on games. The `arm64` archive is
-built on an Apple Silicon runner, where CI runs a native arm64 test program and
-prints the result of an x86_64 run through FEX. No game has been played on it
-yet. Treat it as unverified and report what happens.
+The x86_64 archive is tested on games. The arm64 archive is built on an Apple
+Silicon runner, where CI checks the loader, the FEX modules and the archive
+layout, but the stock runner kills the unsigned loader before it starts a
+Windows process. No game has been played on arm64 yet. Treat it as unverified
+and report what happens.
 
 ## Known limits
 
