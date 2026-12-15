@@ -1,0 +1,92 @@
+name: probe
+
+# Temporary diagnostic workflow. Downloads the published x86_64 archive and
+# tries to create a prefix a few different ways, so we can tell whether the
+# stock runner can boot Wine at all and which setting changes the outcome. The
+# result is pushed to the probe-logs branch because the job log needs a token.
+
+on:
+  push:
+    tags:
+      - "probe-*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - name: Download the archive
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o "$RUNNER_TEMP/pion.tar.gz" \
+            "https://github.com/GGBBZZS/pion/releases/download/v0.1.0/pion-v0.1.0-x86_64.tar.gz"
+          mkdir -p "$RUNNER_TEMP/pion"
+          tar -xzf "$RUNNER_TEMP/pion.tar.gz" -C "$RUNNER_TEMP/pion"
+          ls "$RUNNER_TEMP/pion"
+
+      - name: Probe prefix creation
+        run: |
+          set -uo pipefail
+          cd "$RUNNER_TEMP"/pion/pion-*/
+          log="$RUNNER_TEMP/probe-log.txt"
+          : > "$log"
+          exec > >(tee -a "$log") 2>&1
+
+          echo "date: $(date -u)"
+          echo "host: $(uname -m) $(sw_vers -productVersion)"
+          echo "window server: $(ps -axo comm | grep -c WindowServer || true)"
+          system_profiler SPDisplaysDataType 2>/dev/null | grep -iE "chipset|metal|vendor" | head -10
+          ./pion --status
+
+          browse() {
+            # $1 name, $2 seconds, then the command. Each attempt gets its own
+            # prefix and a ceiling so a hung wineboot does not eat the job.
+            local name="$1"; shift
+            local limit="$1"; shift
+            local prefix="$RUNNER_TEMP/prefix-$name"
+            local start end rc
+            rm -rf "$prefix"
+            echo
+            echo "=== $name ==="
+            start=$(date +%s)
+            WINEPREFIX="$prefix" WINEDEBUG=fixme-all \
+              perl -e 'alarm shift; exec @ARGV' "$limit" "$@"
+            rc=$?
+            end=$(date +%s)
+            echo "result: exit=$rc seconds=$((end - start)) prefix_files=$(find "$prefix" -type f | wc -l | tr -d ' ')"
+          }
+
+          # 1. Plain wineboot without any Vulkan environment.
+          browse plain 360 env -u VK_ICD_FILENAMES -u VK_DRIVER_FILES \
+            -u DYLD_FALLBACK_LIBRARY_PATH ./dist/wine/bin/wine wineboot -u
+
+          # 2. Same, with the Vulkan driver disabled.
+          browse novulkan 360 env -u VK_ICD_FILENAMES -u VK_DRIVER_FILES \
+            WINEDLLOVERRIDES=winevulkan=d ./dist/wine/bin/wine wineboot -u
+
+          # 3. The launcher's own path, including its Vulkan environment. The
+          # program does not exist, so the run stops after the prefix is made.
+          browse launcher 360 env PION_PREFIX="$RUNNER_TEMP/prefix-launcher" \
+            WineD3D_ON=1 ./pion "$RUNNER_TEMP/missing.exe"
+
+      - name: Push the probe log
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          work="$RUNNER_TEMP/probe-log-repo"
+          rm -rf "$work"
+          mkdir -p "$work"
+          cp "$RUNNER_TEMP/probe-log.txt" "$work/probe-log.txt"
+          cd "$work"
+          git init -q
+          git config user.email ci@pion.invalid
+          git config user.name "Pion CI"
+          git add probe-log.txt
+          git commit -qm "probe log for run $GITHUB_RUN_ID"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/probe-logs
