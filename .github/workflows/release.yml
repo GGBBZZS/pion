@@ -224,12 +224,22 @@ jobs:
           i686-w64-mingw32-clang "$src" -o "$work/hello-i386.exe"
 
           run_pion() {
-            # The first run creates the prefix with wineboot, which starts
+            # The first run builds the prefix with wineboot, which starts
             # services and explorer and can take minutes on a small runner.
-            # Later runs only start the program. The ceiling keeps a broken
-            # loader from sitting for the job's six-hour limit either way.
-            local limit="${PION_SMOKE_LIMIT:-600}"
+            # The launcher retries a pass that did not finish, so allow for
+            # more than one attempt. Later runs only start the program.
+            local limit="${PION_SMOKE_LIMIT:-1800}"
             perl -e 'alarm shift; exec @ARGV' "$limit" ./pion "$@"
+          }
+
+          prefix_report() {
+            local prefix="$HOME/Library/Application Support/pion/prefix"
+            echo "prefix files: $(find "$prefix" -type f 2>/dev/null | wc -l | tr -d ' ')"
+            if [ -f "$prefix/drive_c/windows/system32/kernel32.dll" ]; then
+              echo "kernel32: present"
+            else
+              echo "kernel32: missing"
+            fi
           }
 
           if [ "${{ matrix.arch }}" = "arm64" ]; then
@@ -270,9 +280,15 @@ jobs:
             fi
           else
             echo "== x86_64 =="
-            WineD3D_ON=1 run_pion "$work/hello-x86_64.exe"
+            if ! WineD3D_ON=1 run_pion "$work/hello-x86_64.exe"; then
+              prefix_report
+              exit 1
+            fi
             echo "== i386 =="
-            WineD3D_ON=1 run_pion "$work/hello-i386.exe"
+            if ! WineD3D_ON=1 run_pion "$work/hello-i386.exe"; then
+              prefix_report
+              exit 1
+            fi
           fi
 
       - name: Upload the archive
