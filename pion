@@ -200,11 +200,14 @@ fi
 export WINE_BIN="$wine"
 
 export WINEPREFIX="$prefix"
-setup_vulkan_env
 wow64_prefix_check "$prefix"
 
+# Build the prefix before pointing Wine at the Vulkan driver. Nothing in the
+# setup run needs Vulkan, and a machine whose GPU cannot create a device should
+# not have that in the way of the first start.
 ensure_prefix "$wine" "$prefix"
 
+setup_vulkan_env
 ensure_vulkan_registered "$wine" "$prefix"
 ensure_fex "$wine" "$prefix"
 apply_graphics_mode "$mode" "$prefix"

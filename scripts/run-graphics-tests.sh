@@ -89,11 +89,11 @@ autoclose="${AUTOCLOSE_SECONDS:-5}"
 timeout_seconds="${TEST_TIMEOUT:-90}"
 
 export WINEPREFIX="$prefix"
-setup_vulkan_env
 wow64_prefix_check "$prefix"
 
 ensure_prefix "$wine" "$prefix"
 
+setup_vulkan_env
 ensure_vulkan_registered "$wine" "$prefix"
 apply_graphics_mode "$mode" "$prefix"
 
