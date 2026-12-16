@@ -26,7 +26,7 @@ jobs:
             "https://github.com/GGBBZZS/pion/releases/download/v0.1.0/pion-v0.1.0-x86_64.tar.gz"
           mkdir -p "$RUNNER_TEMP/pion"
           tar -xzf "$RUNNER_TEMP/pion.tar.gz" -C "$RUNNER_TEMP/pion"
-          git clone -q --depth 1 --branch test-fex-6 \
+          git clone -q --depth 1 --branch main \
             https://github.com/GGBBZZS/pion.git "$RUNNER_TEMP/src"
           cd "$RUNNER_TEMP"/pion/pion-*/
           cp "$RUNNER_TEMP/src/pion" pion
@@ -85,15 +85,14 @@ jobs:
 
           # 1. The default prefix, which is what the smoke test uses.
           watch_run default 420 \
-            ./pion "$RUNNER_TEMP/missing.exe" \
-            "$HOME/Library/Application Support/pion/prefix"
+            "$HOME/Library/Application Support/pion/prefix" \
+            ./pion "$RUNNER_TEMP/missing.exe"
 
           # 2. A prefix path without a space, in case that is the difference.
-          PION_PREFIX="$RUNNER_TEMP/prefix-nospace"
-          export PION_PREFIX
+          export PION_PREFIX="$RUNNER_TEMP/prefix-nospace"
           watch_run nospace 240 \
-            ./pion "$RUNNER_TEMP/missing.exe" \
-            "$PION_PREFIX"
+            "$PION_PREFIX" \
+            ./pion "$RUNNER_TEMP/missing.exe"
 
           echo
           echo "=== done ==="
