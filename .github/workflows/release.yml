@@ -301,44 +301,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # Logs of a failed run are unreadable without a token, so the job pushes
-      # the tail of the build output to a scratch branch. Fetch it with
-      # git fetch origin ci-logs.
-      - name: Keep the failure log
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -uo pipefail
-          work="$RUNNER_TEMP/ci-log"
-          rm -rf "$work"
-          mkdir -p "$work"
-          cd "$work"
-          {
-            echo "arch: ${{ matrix.arch }}"
-            echo "runner: ${{ matrix.runner }}"
-            echo "date: $(date -u)"
-            df -h / | tail -2
-            echo
-            echo "=== last 400 lines of the build ==="
-            tail -n 400 "$RUNNER_TEMP/wine-build.log" 2>/dev/null || echo "no build log"
-            echo
-            echo "=== last 200 lines of the FEX build ==="
-            tail -n 200 "$RUNNER_TEMP/fex-build.log" 2>/dev/null || echo "no FEX log"
-            echo
-            echo "=== smoke test output ==="
-            tail -n 300 "$RUNNER_TEMP/smoke-console.log" 2>/dev/null || echo "no smoke log"
-            echo
-            echo "=== configure log tail ==="
-            tail -n 120 "$GITHUB_WORKSPACE/dist/wine-build/config.log" 2>/dev/null || echo "no configure log"
-          } > ci-log.txt
-          git init -q
-          git config user.email ci@pion.invalid
-          git config user.name "Pion CI"
-          git add ci-log.txt
-          git commit -qm "build log for run $GITHUB_RUN_ID"
-          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/ci-logs
-
   publish:
     name: publish pre-release
     needs: [prepare, build]

@@ -123,7 +123,7 @@ Both jobs link the Vulkan loader and the FreeType dylib from the tracked `runtim
 
 Both jobs use llvm-mingw, downloaded as a release tarball. It is the only ready-made compiler bundle that covers i686, x86_64, aarch64 and arm64ec Windows, and Wine's configure accepts it for all four. The arm64 job builds the FEX emulator DLLs before Wine, so the archive can run x86 programs without Rosetta.
 
-Push a tag that starts with `v` to build both archives and publish them as a pre-release. Run the workflow by hand with `publish` off to keep the archives as workflow artifacts only. A failed job appends its build log to the `ci-logs` branch, because Actions logs need a token to read.
+Push a tag that starts with `v` to build both archives and publish them as a pre-release. Run the workflow by hand with `publish` off to keep the archives as workflow artifacts only. The arm64 job can sit in the queue for a while and sometimes gets cancelled when no `macos-26` runner is free; re-run the failed jobs when that happens.
 
 ## Common problems
 
